@@ -38,7 +38,7 @@ header p{margin:2px 0 0;color:var(--gris);font-size:13.5px}
 #aviso code{background:rgba(255,255,255,.18);padding:1px 6px;border-radius:4px;font-family:inherit}
 
 /* ---- 1. elegir ---- */
-#tira{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;padding:14px 22px 0}
+#tira{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;padding:14px 22px 0}
 .ataque{text-align:left;background:var(--hoja);border:1.5px solid var(--linea);border-top:5px solid var(--hostil);border-radius:8px;padding:8px 12px 9px;line-height:1.25}
 .ataque b{display:block;font-size:15px}
 .ataque span{display:block;font-size:12.5px;color:var(--gris);margin-top:3px}
@@ -188,7 +188,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(
 <header>
   <div class="marca">
     <h1>Clínica bajo ataque: demostración en vivo</h1>
-    <p>Los ataques son reales dentro del laboratorio aislado. Los de borde azul son simulaciones con guion fijo: no envían nada. Los datos de pacientes son ficticios.</p>
+    <p>Los ataques son reales dentro del laboratorio aislado. El de borde azul es una simulación con guion fijo: no envía nada. Los datos de pacientes son ficticios.</p>
   </div>
   <div class="proteccion">
     <span id="rot-fw">Firewall de la clínica</span>
@@ -464,6 +464,7 @@ function prepararEscena(id) {
 }
 async function lanzar(id) {
   const sim = SIMULADOS.find((x) => x.id === id); if (sim) return lanzarSimulado(sim);
+  if (ESTATICO) return reproducir(id);
   prepararEscena(id);
   try { await post(`/api/ataques/${id}`); } catch (e) { aviso(esc(e.message)); finAtaque(); }
 }
@@ -480,99 +481,33 @@ function finAtaque() {
 // "Sin protección" = la API vulnerable de antes del proyecto; "Con protección" = la API segura.
 const K = (s) => `<span class="k">${s}</span>`, C = (s) => `<span class="c">${esc(s)}</span>`;
 const INY = (s) => `<mark class="iny">${esc(s)}</mark>`, PAR = (s) => `<mark class="par">${esc(s)}</mark>`;
-const CARGA = "' OR '1'='1";
+const CARGA = "' or '1'='1";
 // La misma consulta que arma la API vulnerable del proyecto (app/api-vulnerable/src/server.js)
 const sqlPegada = (u, c) => `${K('SELECT')} id, username, rol ${K('FROM')} usuarios\n${K('WHERE')} username = '${u}' ${K('AND')} password = '${c}'`;
 const sqlParam = (u, c) => `${K('SELECT')} id, username, rol ${K('FROM')} usuarios\n${K('WHERE')} username = ${PAR('?')} ${K('AND')} password = ${PAR('?')}\n${C('datos aparte, solo texto:')} "${u}", "${c}"`;
-const R_SIM_ATK = ['atacante', 'fw', 'api'], R_SIM_EST = ['estacion', 'fw', 'api'], R_SIM_BD = ['api', 'bd'];
+// Anotaciones sobre los pasos de los ataques reales: la petición o consulta que hay detrás (texto fijo)
+const ANOTA = {
+  inyeccion: { 0: `${C('una de las 9 peticiones, contra el inicio de sesión del portal:')}\n${sqlPegada(`admin${INY(CARGA)}`, 'x')}` },
+  interno: {
+    1: `${C('honeytoken: el expediente 31 es un registro trampa')}\n${K('GET')} /api/pacientes/${INY('31')}\n${K('if')} (paciente.honeytoken)\n  → auditar(${PAR('ALERTA_HONEYTOKEN')}, 'CRITICA'); responder 404`,
+    3: `${C('IDOR: cambia el número para pedir un expediente ajeno')}\n${K('GET')} /api/pacientes/${INY('20')}\n${K('if')} (paciente.medico_id !== usuario.id)\n  → auditar(${PAR('IDOR_BLOQUEADO')}); responder 404`,
+  },
+};
+function anotar(li, id, i) { const c = ANOTA[id]?.[i]; verCodigo(c); if (c) li.insertAdjacentHTML('beforeend', `<pre class="cod">${c}</pre>`); }
+// Tras el ataque real de inyección: qué habría pasado con esa entrada en una API vulnerable y en la segura
+function explicarSQL() {
+  const pegada = sqlPegada(`admin${INY(CARGA)}`, 'x'), param = sqlParam(`admin${INY(CARGA)}`, 'x');
+  const e = (clase, titulo, nota, cod, sello) => { const li = entrada(clase, 'Explicación (simulada)', titulo, nota);
+    li.insertAdjacentHTML('beforeend', `<pre class="cod">${cod}</pre>`); li.querySelector('.extra').innerHTML = sello; };
+  e('atk', 'En una API que pega el texto en la consulta: acceso concedido como admin',
+    'En rojo, lo inyectado. La comilla cierra el dato y el "or" hace que la condición se cumpla para admin sin revisar la contraseña. Así fallaba la API vulnerable de antes del proyecto.',
+    pegada, '<span class="sello s-entregado">El ataque pasaría</span>');
+  e('blk', 'En la API segura, con consulta parametrizada: acceso denegado',
+    `La entrada viaja aparte, como texto. La base de datos busca un usuario llamado literalmente admin${CARGA}: no existe, 0 filas.`,
+    param, '<span class="sello s-bloqueado">Acceso denegado</span>');
+  verCodigo(`${C('API vulnerable, consulta concatenada → acceso concedido como admin')}\n${pegada}\n${C('API segura, consulta parametrizada → acceso denegado')}\n${param}`);
+}
 const SIMULADOS = [
-  {
-    id: 'sim-sqli', nombre: 'Inyección SQL en el inicio de sesión', actor: 'externo', simulado: true, donde: 'Simulación, desde Internet',
-    resumen: "Simulación: el atacante escribe ' OR '1'='1 como contraseña para entrar como admin sin conocerla.",
-    guion: (prot) => ({
-      mal: !prot,
-      veredicto: prot ? `La API protegida usa consultas parametrizadas: trató ${CARGA} como texto y negó el acceso. El monitor registró el intento.`
-        : 'La API pegó el texto del atacante dentro de la consulta y le dio acceso como admin sin conocer la contraseña. Nadie recibió una alerta.',
-      datos: 'La inyección no cambió la consulta: los expedientes siguen íntegros.',
-      pasos: [
-        { quien: 'Personal de la clínica', clase: 'def', titulo: 'Recepción inicia sesión con sus datos de siempre',
-          paquetes: [[R_SIM_EST, 'permitido', 'inicio de sesión'], [R_SIM_BD, 'permitido', 'consulta']],
-          codigo: prot ? sqlParam('recepcion.demo', 'Citas-2026') : sqlPegada('recepcion.demo', 'Citas-2026'),
-          estado: 'permitido', nota: prot ? 'Consulta normal: la base de datos encuentra 1 usuario. Lo escrito viaja aparte de la consulta.'
-            : 'Consulta normal: la base de datos encuentra 1 usuario. Pero lo escrito queda mezclado con las instrucciones.' },
-        { titulo: `El atacante escribe ${CARGA} como contraseña de admin`,
-          paquetes: [[R_SIM_ATK, prot ? 'rechazado' : 'entregado', CARGA]],
-          codigo: `${C(prot ? 'lo que el atacante quiere provocar:' : 'consulta concatenada resultante:')}\n${sqlPegada('admin', INY(CARGA))}`,
-          estado: prot ? 'rechazado' : 'entregado',
-          nota: prot ? 'En rojo, lo inyectado. La API protegida nunca arma la consulta pegando texto, así que esa consulta no llega a existir.'
-            : 'En rojo, lo inyectado. Su primera comilla cierra el dato; lo que sigue ya no es una contraseña, es parte de la instrucción.' },
-        prot
-          ? { quien: 'Clínica', clase: 'blk', titulo: 'La API usa una consulta parametrizada', tituloFin: 'Acceso denegado',
-              paquetes: [[R_SIM_BD, 'permitido', 'consulta con parámetros']],
-              codigo: sqlParam('admin', INY(CARGA)), estado: 'ok',
-              nota: `Acceso denegado. La base de datos busca una contraseña que sea literalmente ${CARGA}: no existe, 0 filas.`,
-              alerta: ['MEDIA', 'VIG-15', `Entrada con sintaxis SQL en el inicio de sesión (usuario: admin)`, 'api'] }
-          : { titulo: 'La base de datos ejecuta la consulta alterada', tituloFin: 'Acceso concedido como admin',
-              paquetes: [[R_SIM_BD, 'entregado', 'consulta alterada']],
-              codigo: `${K('WHERE')} (username = 'admin' ${K('AND')} password = '')\n   ${INY("OR '1'='1'")}   ${C('-- siempre verdadero')}`,
-              estado: 'entregado', nota: "Acceso concedido como admin (resultado simulado). '1'='1' se cumple en todas las filas y la API toma la primera: la del administrador.",
-              efecto: () => { efectoHecho = true; todosExp('copiado'); notaDatos('Con sesión de administrador el atacante puede leer todos los expedientes: se pierde la confidencialidad.', 'mal'); } },
-      ],
-    }),
-  },
-  {
-    id: 'sim-idor', nombre: 'Control de acceso (IDOR)', actor: 'lan', simulado: true, donde: 'Simulación, desde dentro',
-    resumen: 'Simulación: una cuenta válida cambia el número del expediente en la dirección para ver el de otro paciente.',
-    guion: (prot) => ({
-      mal: !prot,
-      veredicto: prot ? 'La API segura comprobó de quién es el expediente, respondió "no encontrado" y avisó al monitor.'
-        : 'Bastó cambiar un número en la dirección: la API vulnerable solo revisó que hubiera sesión, no a quién pertenece el expediente.',
-      datos: 'El expediente ajeno no se entregó: los datos siguen protegidos.',
-      pasos: [
-        { quien: 'Personal de la clínica', clase: 'def', titulo: 'Una doctora abre el expediente de su paciente',
-          paquetes: [[R_SIM_EST, 'permitido', 'expediente 7']],
-          codigo: `${K('GET')} /api/pacientes/7\n${C('sesión: Dra. Paredes')}`,
-          estado: 'permitido', nota: 'EXP-0007 es su paciente: acceso legítimo.' },
-        { quien: 'Usuario interno', titulo: 'Cambia el 7 por un 12 en la dirección',
-          paquetes: [[R_SIM_EST, prot ? 'rechazado' : 'entregado', 'expediente 12']],
-          codigo: `${K('GET')} /api/pacientes/${INY('12')}\n${C('sesión: Dra. Paredes')}\n` + (prot
-            ? `${K('if')} (paciente.medico_id !== usuario.id)\n  → auditar(${PAR('IDOR_BLOQUEADO')}); responder 404`
-            : `${K('SELECT')} * ${K('FROM')} pacientes ${K('WHERE')} id = ${INY('12')}`),
-          estado: prot ? 'rechazado' : 'entregado',
-          nota: prot ? 'HTTP 404 "Paciente no encontrado": la API revisa de quién es el expediente y ni siquiera revela que existe.'
-            : 'HTTP 200 (simulado): la consulta pregunta qué expediente, pero nunca de quién es. Entrega el de un paciente del Dr. Quintero.',
-          alerta: prot ? ['ALTA', 'VIG-13', 'Expediente 12 pedido por una médica a la que no está asignado', 'api'] : null,
-          efecto: () => { if (prot) return ponerExp(1, 'negado');
-            efectoHecho = true; ponerExp(1, 'visto'); notaDatos(`La API entregó el ${EXPED[1].n} a quien no debía verlo: se pierde la confidencialidad.`, 'mal'); } },
-      ],
-    }),
-  },
-  {
-    id: 'sim-honeytoken', nombre: 'Honeytoken (expediente trampa)', actor: 'lan', simulado: true, donde: 'Simulación, desde dentro',
-    resumen: 'Simulación: alguien con una sesión válida pide el expediente 31, un registro señuelo que nadie debería abrir.',
-    guion: (prot) => ({
-      mal: !prot,
-      veredicto: prot ? 'Una sola consulta al registro trampa bastó para una alerta crítica con la cuenta y el equipo de origen. Al ser interno, el monitor no bloquea solo: la cuenta se contiene a mano.'
-        : 'Antes del proyecto no había registro trampa ni monitor: alguien recorrió los expedientes con una cuenta válida y nadie se enteró.',
-      datos: 'El registro trampa delató al intruso y los expedientes reales no se tocaron.',
-      pasos: [
-        ...(prot ? [{ quien: 'Clínica', clase: 'def', titulo: 'La clínica siembra un expediente que es una trampa (EXP-0031)',
-          codigo: `${C('los listados normales lo dejan fuera:')}\n${K('SELECT')} … ${K('FROM')} pacientes ${K('WHERE')} ${PAR('honeytoken = 0')}`,
-          estado: 'ok', nota: 'No pertenece a ningún paciente y el personal nunca lo ve en pantalla: nadie tiene un motivo legítimo para abrirlo.' }] : []),
-        { quien: 'Usuario interno', titulo: 'Una cuenta válida pide el expediente 31',
-          paquetes: [[R_SIM_EST, prot ? 'rechazado' : 'entregado', 'expediente 31']],
-          codigo: `${K('GET')} /api/pacientes/${INY('31')}\n${C('sesión: enf.garcia')}\n` + (prot
-            ? `${K('if')} (paciente.honeytoken)\n  → auditar(${PAR('ALERTA_HONEYTOKEN')}, 'CRITICA'); responder 404`
-            : `${K('SELECT')} * ${K('FROM')} pacientes ${K('WHERE')} id = ${INY('31')}`),
-          estado: prot ? 'rechazado' : 'entregado',
-          nota: prot ? 'HTTP 404 "Paciente no encontrado", igual que un número que no existe: el intruso no sabe que fue descubierto.'
-            : 'HTTP 200 (simulado): se entrega como cualquier otro expediente. Para la red es tráfico normal, no hay ninguna señal.',
-          alerta: prot ? ['CRITICA', 'VIG-12', 'Acceso al registro señuelo paciente:31 por enf.garcia', 'api'] : null,
-          efecto: () => { if (prot) return ponerExp(4, 'negado');
-            efectoHecho = true; ponerExp(4, 'visto'); todosExp('riesgo', ['visto']); notaDatos('Quien recorre los números de expediente puede seguir con los demás sin que nadie lo note.', 'mal'); } },
-      ],
-    }),
-  },
   {
     id: 'sim-metasploit', nombre: 'Laboratorio Metasploit (escaneo SMB)', actor: 'externo', simulado: true, donde: 'Simulación, desde Internet', origen: 'en Internet, 10.30.0.67',
     resumen: 'Simulación: reproduce el laboratorio del 27 de noviembre de 2026, un escaneo SMB con Metasploit sin módulo de explotación.',
@@ -645,7 +580,7 @@ MANEJ.paso = (e) => {
   const rw = actual.actor === 'ransomware';
   if (d.estado === 'en-curso') {
     const atk = !rw || d.i === 1;                       // en ransomware solo el paso de cifrado es ofensivo
-    actual._li = entrada(`${atk ? 'atk' : 'def'} en-curso`, atk ? (rw ? 'Ransomware' : 'Atacante') : 'Clínica', actual.pasos[d.i]);
+    actual._li = entrada(`${atk ? 'atk' : 'def'} en-curso`, atk ? (rw ? 'Ransomware' : 'Atacante') : 'Clínica', actual.pasos[d.i]); anotar(actual._li, actual.id, d.i);
     if (rw && d.i === 1) $('#archivos').classList.add('actuando');
     subtitulo(actual.pasos[d.i], 'En curso…'); return;
   }
@@ -655,6 +590,7 @@ MANEJ.paso = (e) => {
   const sello = SELLO[d.estado] || d.estado;
   li.classList.remove('en-curso'); li.querySelector('.extra').innerHTML = `<span class="sello s-${d.estado}">${esc(sello)}</span>`;
   li.querySelector('.nota').textContent = d.nota || ''; subtitulo(sello, d.nota || '');
+  if (actual.id === 'inyeccion' && d.i === 0) explicarSQL();
 };
 MANEJ.prep = (e) => { const d = JSON.parse(e.data); subtitulo('Preparando el ejercicio', d.texto); };
 MANEJ.archivos = (e) => { const d = JSON.parse(e.data); d.estados.forEach((s, i) => ponerArchivo(i, s));
@@ -747,6 +683,7 @@ function alertasDelAtaque(lista) { // intercala en la linea de tiempo las detecc
   }
 }
 async function refrescar() {
+  if (ESTATICO) return;
   let d; try { d = await (await fetch('/api/estado')).json(); } catch { aviso('Se perdió la conexión con el panel. Vuelve a ejecutar <code>node panel-demo/servidor.js</code>.'); return; }
   if (!d.firewall || !d.resumen) aviso(d.firewall ? 'El monitor Vigía se está reiniciando…' : 'No hay conexión con el laboratorio. Levántalo con <code>bash scripts/08-seguridad-red.sh arrancar</code>.', d.firewall ? 'info' : '');
   else if (d.firewall.modo === 'antes') aviso('El firewall está sin protección: así estaba la red de la clínica antes del proyecto. Lanza un ataque y compara.');
@@ -789,22 +726,42 @@ $('#b-cero').onclick = () => { limpiarEscena(); mostrarArchivos(false); actual =
   accion('empezar-de-cero', 'Reiniciando el monitor y limpiando alertas y bloqueos…'); };
 
 // ------------------------------------------------------------ versión estática ----
-// Fuera de este equipo (GitHub Pages, o ?estatico para probarla aquí) no hay servidor ni laboratorio:
-// solo quedan las simulaciones de guion fijo y el conmutador cambia de versión sin tocar nada real.
+// Fuera de este equipo (GitHub Pages) no hay servidor ni laboratorio. La página carga grabaciones.js,
+// con los eventos y alertas que el laboratorio emitió de verdad al grabar cada ataque (con y sin
+// protección), y los vuelve a pasar por los mismos manejadores. No se envía ninguna petición.
 const ESTATICO = !['127.0.0.1', 'localhost'].includes(location.hostname) || location.search.includes('estatico');
-function modoEstatico() {
-  ATAQUES = SIMULADOS; pintarTira(); pintarAlertas();
-  $('.marca p').textContent = 'Versión de muestra: simulaciones con guion fijo, sin laboratorio detrás. No envía nada. Los datos de pacientes son ficticios.';
+let nGrab = 0;
+async function reproducir(id) {
+  const g = GRABADO.corridas[`${id}|${modoFw}`] || GRABADO.corridas[`${id}|despues`];
+  prepararEscena(id); const a = actual, fin = g.eventos.at(-1).t;
+  $('#bloqueos-txt').textContent = 'Sin direcciones bloqueadas.';
+  const cinta = [...g.eventos, ...g.alertas.map((x) => ({ t: Math.min(x.t, fin - 50), alerta: x.alerta }))].sort((p, q) => p.t - q.t);
+  let antes = 0;
+  for (const c of cinta) {
+    await pausa(Math.min(c.t - antes, 4000)); antes = c.t;
+    if (actual !== a) return;
+    const ahora = new Date().toISOString();
+    if (c.alerta) { ultimas.push({ ...c.alerta, id: `g${++nGrab}`, ts: ahora, ultimo: ahora }); pintarAlertas(); alertasDelAtaque(ultimas); continue; }
+    const datos = c.tipo === 'inicio' ? { ...c.datos, t0: Date.now() - 1 } : c.datos;
+    try { await MANEJ[c.tipo]?.({ data: JSON.stringify(datos) }); } catch (e) { console.error(e); }
+    if (c.tipo === 'bloqueo') $('#bloqueos-txt').textContent = `Bloqueada: ${c.datos.ip}, durante 5 minutos.`;
+  }
+  if (actual === a && document.querySelector('.ataque.activo')) finAtaque();
+}
+async function modoEstatico() {
+  await new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'grabaciones.js'; sc.onload = ok; sc.onerror = mal; document.head.append(sc); });
+  ATAQUES = [...GRABADO.ataques, ...SIMULADOS]; pintarTira(); pintarAlertas();
+  $('.marca p').textContent = 'Versión de muestra: reproduce lo que el laboratorio registró al grabar cada ataque; desde aquí no se ejecuta ni se envía nada. Los datos de pacientes son ficticios.';
   $('#b-quitar').hidden = true; $('.pie a').hidden = true; $('#datos h2 a').hidden = true;
+  const inicio = () => subtitulo('Elige un ataque de la fila de arriba', 'Verás su recorrido en el mapa y, a la derecha, cómo responde la clínica en cada momento.');
   const poner = (m) => { modoFw = m;
     $('#fw-despues').setAttribute('aria-pressed', m === 'despues'); $('#fw-antes').setAttribute('aria-pressed', m === 'antes');
     $('#n-fw').classList.toggle('abierto', m === 'antes'); sub('fw', m === 'antes' ? 'sin protección' : 'y detector de intrusos');
-    aviso(m === 'antes' ? 'Sin protección: así estaba la clínica antes del proyecto. Lanza una simulación y compara.' : ''); };
+    aviso(m === 'antes' ? 'El firewall está sin protección: así estaba la red de la clínica antes del proyecto. Lanza un ataque y compara.' : ''); };
   $('#fw-antes').onclick = () => poner('antes'); $('#fw-despues').onclick = () => poner('despues');
-  $('#b-cero').onclick = () => { limpiarEscena(); actual = null; $('#linea-vacia').hidden = false; sub('atacante', 'en Internet'); poner('despues');
-    subtitulo('Elige una simulación de la fila de arriba', 'Verás su recorrido en el mapa y, a la derecha, cómo responde la clínica en cada momento.'); };
-  subtitulo('Elige una simulación de la fila de arriba', 'Verás su recorrido en el mapa y, a la derecha, cómo responde la clínica en cada momento.');
-  $('#linea-vacia').textContent = 'Aún no has lanzado ninguna simulación. Aquí aparecerá, en orden, lo que hace el atacante y lo que detecta la clínica.';
+  $('#b-cero').onclick = () => { limpiarEscena(); mostrarArchivos(false); actual = null; escucha = false; ipAtacante = null; $('#linea-vacia').hidden = false;
+    sub('atacante', 'en Internet'); $('#n-atacante').classList.remove('baneado'); CABLES['atacante-fw'].classList.remove('cortado');
+    ultimas = []; pintarAlertas(); $('#bloqueos-txt').textContent = 'Sin direcciones bloqueadas.'; poner('despues'); inicio(); };
 }
 
 (async () => { if (ESTATICO) return modoEstatico(); ATAQUES = [...await (await fetch('/api/ataques')).json(), ...SIMULADOS]; pintarTira(); pintarAlertas(); conectar(); await refrescar(); setInterval(refrescar, 1000); })();
