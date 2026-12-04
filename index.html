@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clínica bajo ataque: demostración en vivo</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  color-scheme:dark;
+  --papel:#0C1722; --hoja:#152434; --tinta:#E9EFF5; --gris:#9DB0C2; --linea:#2B4057; --bloque:#27496B;
+  --sano:#35C2B4; --sano-suave:#10363B; --hostil:#F0625A; --hostil-suave:#4A1D22;
+  --alta:#F08A45; --media:#E0B23A; --baja:#6C9BF2; --trampa:#EDB04A; --trampa-suave:#463617;
+  --titulos:"C059","Century Schoolbook","Georgia",serif;
+  --texto:"Adwaita Sans","Cantarell","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--papel);color:var(--tinta);font:15px/1.45 var(--texto);display:flex;flex-direction:column}
+h1,h2{font-family:var(--titulos);font-weight:700;margin:0;letter-spacing:-.01em}
+h1{font-size:24px;line-height:1.15}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--baja);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+header{display:flex;align-items:center;gap:18px;padding:10px 22px;background:var(--hoja);border-bottom:2px solid var(--tinta);flex-wrap:wrap}
+header .marca{flex:1;min-width:260px}
+header p{margin:2px 0 0;color:var(--gris);font-size:13.5px}
+.proteccion{display:flex;align-items:center;gap:10px;font-size:14px}
+.conmutador{display:flex;border:2px solid var(--tinta);border-radius:999px;overflow:hidden}
+.conmutador button{border:0;background:none;padding:6px 14px;font-weight:600}
+.conmutador button[aria-pressed=true]{background:var(--sano);color:var(--papel)}
+.conmutador button.sin[aria-pressed=true]{background:var(--hostil);color:var(--papel)}
+.secundario{border:1.5px solid var(--linea);background:var(--hoja);border-radius:8px;padding:7px 12px;font-weight:600}
+.secundario:hover:not(:disabled){border-color:var(--tinta)}
+#aviso{display:none;padding:8px 22px;font-weight:600;background:#B23A33;color:#fff}
+#aviso.ver{display:block} #aviso.info{background:var(--bloque)}
+#aviso code{background:rgba(255,255,255,.18);padding:1px 6px;border-radius:4px;font-family:inherit}
+
+/* ---- 1. elegir ---- */
+#tira{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;padding:14px 22px 0}
+.ataque{text-align:left;background:var(--hoja);border:1.5px solid var(--linea);border-top:5px solid var(--hostil);border-radius:8px;padding:8px 12px 9px;line-height:1.25}
+.ataque b{display:block;font-size:15px}
+.ataque span{display:block;font-size:12.5px;color:var(--gris);margin-top:3px}
+.ataque:hover:not(:disabled){border-color:var(--tinta);border-top-color:var(--hostil)}
+.ataque.activo{background:var(--hostil);border-color:var(--hostil);color:var(--papel);opacity:1}
+.ataque.activo span{color:var(--papel)}
+.ataque.sim,.ataque.sim:hover:not(:disabled){border-top-color:var(--baja)}
+.ataque.sim.activo{background:var(--baja);border-color:var(--baja)}
+
+/* ---- 2. mirar ---- */
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(330px,28vw,440px);gap:14px;padding:14px 22px 18px}
+.tarjeta{background:var(--hoja);border-radius:12px;display:flex;flex-direction:column;min-height:0}
+#escena{padding:6px 10px 0}
+#mapa{display:block;width:100%;flex:1;min-height:0;max-height:calc(100vh - 330px)}
+.zona{fill:#101E2C;stroke:var(--linea);stroke-width:1.5}
+.zona.clinica{fill:var(--sano-suave);stroke:var(--sano)}
+.zona-t{font:700 15px var(--titulos);fill:var(--gris)}
+.cable{stroke:var(--tinta);stroke-width:2;opacity:.28;transition:opacity .2s,stroke-width .2s}
+.cable.uso{opacity:.9;stroke-width:3}
+.cable.cortado{stroke:var(--hostil);stroke-dasharray:3 9;opacity:1;stroke-width:3}
+.aviso-l{stroke:var(--sano);stroke-width:1.5;stroke-dasharray:3 7;opacity:.5}
+.nodo .caja{fill:#1C3046;stroke:var(--tinta);stroke-width:2;transition:fill .25s,stroke .25s}
+.nodo .halo{fill:none;stroke:var(--hostil);stroke-width:3;opacity:0;transform-box:fill-box;transform-origin:center}
+.nodo.actuando .halo{animation:halo 1.1s ease-out infinite}
+@keyframes halo{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.16,1.5)}}
+.nodo text{font:600 14.5px var(--texto);fill:var(--tinta);text-anchor:middle}
+.nodo text.sub{font-weight:400;font-size:12.5px;fill:var(--gris)}
+.nodo.malo .caja{stroke:var(--hostil)}
+.nodo.muro .caja{fill:var(--bloque);stroke:var(--tinta)} .nodo.muro text{fill:#fff} .nodo.muro text.sub{fill:#C9D6DF}
+.nodo.muro.abierto .caja{fill:#B23A33}
+.nodo.f-bloqueado .caja{fill:#1E8F85}
+.nodo.f-entregado .caja{fill:var(--hostil-suave);stroke:var(--hostil)}
+.nodo.f-rechazado .caja,.nodo.f-senuelo .caja{fill:var(--trampa-suave);stroke:var(--trampa)}
+.nodo.f-permitido .caja{fill:var(--sano-suave);stroke:var(--sano)}
+.nodo.f-alerta .caja{fill:#1E8F85} .nodo.f-alerta text{fill:#fff}
+.nodo.baneado .caja{stroke:var(--hostil);stroke-dasharray:6 4;fill:var(--hostil-suave)}
+.paq circle{stroke:var(--papel);stroke-width:2.5}
+.paq path,.paq .trazo{fill:none;stroke:var(--papel);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.rotulo{font:600 12.5px var(--texto);text-anchor:middle;paint-order:stroke;stroke:var(--papel);stroke-width:5px;stroke-linejoin:round}
+.onda{fill:none;stroke-width:3}
+.equis{font:800 22px var(--texto);text-anchor:middle;dominant-baseline:central}
+
+#archivos{display:none} #archivos.ver{display:block}
+#archivos.actuando .fcaja{stroke:var(--hostil);stroke-width:2.5}
+.fcaja{fill:#101E2C;stroke:var(--linea);stroke-width:1.5}
+.fcaja-t{font:700 12.5px var(--texto);fill:var(--gris);text-anchor:middle}
+.archivo{transform-box:fill-box;transform-origin:center}
+.archivo .doc{fill:#1C3046;stroke:var(--sano);stroke-width:2;transition:fill .3s,stroke .3s}
+.archivo .lin{stroke:var(--sano);stroke-width:1.6;opacity:.65;fill:none;transition:stroke .3s}
+.archivo .candado{opacity:0;transition:opacity .3s}
+.archivo.cifrado .doc{fill:var(--hostil-suave);stroke:var(--hostil)}
+.archivo.cifrado .lin{stroke:var(--hostil);opacity:.35}
+.archivo.cifrado .candado{opacity:1}
+.archivo.cifrado{animation:tiembla .45s ease}
+@keyframes tiembla{0%,100%{transform:translateX(0)}25%{transform:translateX(-2.5px)}75%{transform:translateX(2.5px)}}
+.s-ok{background:var(--sano)} .s-parcial{background:var(--trampa)} .s-mal{background:var(--hostil)}
+#subtitulo{border-top:1px solid var(--linea);padding:10px 8px 4px;min-height:74px}
+#sub-t{font:700 19px/1.25 var(--titulos);margin:0}
+#sub-n{margin:3px 0 0;color:var(--gris);font-size:14.5px}
+.cod{margin:6px 0 0;font:500 12.5px/1.5 ui-monospace,"DejaVu Sans Mono",monospace;background:var(--papel);border:1px solid var(--linea);border-radius:6px;padding:6px 8px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tinta)}
+.cod .k{color:var(--baja)} .cod .c{color:var(--gris)}
+.cod mark{border-radius:3px;padding:0 3px;font-weight:700;color:var(--papel)}
+.cod mark.iny{background:var(--hostil)} .cod mark.par{background:var(--sano)}
+#consulta{margin:8px 0 2px;font-size:15.5px;padding:8px 12px} #consulta[hidden]{display:none}
+.sev.simulada{background:var(--gris)}
+#marcador{display:flex;gap:24px;padding:4px 8px 10px;font-size:14px;flex-wrap:wrap}
+#marcador b{font:700 20px var(--titulos);margin-right:5px}
+#marcador .fw b{color:var(--sano)} #marcador .pasaron b{color:var(--hostil)} #marcador .app b{color:var(--trampa)}
+
+/* ---- 3. leer ---- */
+.pestanas{display:flex;gap:4px;padding:10px 12px 0;border-bottom:2px solid var(--linea)}
+.pestanas button{border:0;background:none;padding:7px 12px 9px;font:700 16px var(--titulos);color:var(--gris);border-bottom:3px solid transparent;margin-bottom:-2px}
+.pestanas button[aria-selected=true]{color:var(--tinta);border-bottom-color:var(--tinta)}
+.rollo{overflow:auto;padding:10px 12px 12px;flex:1;min-height:0}
+.rollo[hidden]{display:none}
+.vacio{padding:14px 6px;color:var(--gris);margin:0}
+#linea{list-style:none;margin:0;padding:0}
+#linea li{position:relative;padding:0 0 14px 26px;border-left:2px solid var(--linea);margin-left:8px}
+#linea li:last-child{border-left-color:transparent}
+#linea li::before{content:"";position:absolute;left:-8px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--hostil);border:2px solid var(--hoja)}
+#linea li.def::before,#linea li.blk::before{background:var(--sano)}
+#linea li.en-curso::before{background:var(--hoja);border-color:var(--hostil);border-top-color:transparent;animation:gira .8s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+#linea .quien{font-size:12.5px;font-weight:700;color:var(--hostil)}
+#linea .def .quien,#linea .blk .quien{color:var(--sano)}
+#linea b{display:block;font-weight:600;line-height:1.3}
+#linea .nota{display:block;font-size:13.5px;color:var(--gris);margin-top:2px;overflow-wrap:anywhere}
+#linea li.blk{background:var(--sano-suave);border-radius:0 8px 8px 0;padding:8px 10px 10px 26px;margin-bottom:14px}
+#linea li.entra{animation:entra .5s ease-out}
+@keyframes entra{from{opacity:0;transform:translateY(8px)}}
+.sello,.sev{display:inline-block;font-size:12px;font-weight:700;border-radius:4px;padding:0 7px;color:var(--papel);margin-top:4px}
+.s-bloqueado{background:var(--sano)} .s-rechazado,.s-senuelo{background:var(--trampa)} .s-entregado{background:var(--hostil)} .s-permitido{background:var(--gris)}
+.CRITICA .sev,.sev.CRITICA{background:var(--hostil)} .ALTA .sev,.sev.ALTA{background:var(--alta)} .MEDIA .sev,.sev.MEDIA{background:var(--media)} .BAJA .sev,.sev.BAJA{background:var(--baja)}
+#veredicto{margin:2px 0 0;padding:10px 12px;border-radius:8px;font-weight:600;background:var(--sano-suave);border-left:6px solid var(--sano)}
+#veredicto.mal{background:var(--hostil-suave);border-left-color:var(--hostil)}
+#veredicto:empty{display:none}
+
+.filtros{display:flex;gap:6px;flex-wrap:wrap;padding-bottom:10px}
+.filtros button{border:1.5px solid var(--linea);background:var(--hoja);border-radius:999px;padding:3px 11px;font-size:13px;font-weight:600}
+.filtros button[aria-pressed=true]{background:var(--tinta);border-color:var(--tinta);color:var(--papel)}
+.alerta{border-left:6px solid var(--gris);background:#1B2E43;border-radius:6px;padding:8px 10px;margin-bottom:8px}
+.alerta.CRITICA{border-color:var(--hostil)} .alerta.ALTA{border-color:var(--alta)} .alerta.MEDIA{border-color:var(--media)} .alerta.BAJA{border-color:var(--baja)}
+.alerta .sev{margin:0 6px 0 0}
+.alerta .det{font-size:12.5px;color:var(--gris);margin:3px 0 0;overflow-wrap:anywhere}
+.alerta dl{display:flex;flex-wrap:wrap;gap:2px 14px;margin:5px 0 0;font-size:12.5px}
+.alerta dt{display:inline;color:var(--gris)} .alerta dd{display:inline;margin:0 0 0 3px;font-weight:600}
+.alerta .resp{margin:5px 0 0;font-size:12.5px;font-weight:600;color:var(--sano)}
+.pie{padding:8px 14px 10px;font-size:13px;color:var(--gris);border-top:1px solid var(--linea)}
+.pie a{color:var(--baja)}
+
+/* ---- 4. los datos ---- */
+.lateral{display:flex;flex-direction:column;gap:14px;min-height:0}
+.lateral>.tarjeta:first-child{flex:1}
+#datos{flex:none;padding-bottom:8px}
+#datos h2{font-size:16px;padding:10px 14px 6px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+#datos h2 a{font:600 13px var(--texto);color:var(--baja);letter-spacing:0;white-space:nowrap}
+#exp{list-style:none;margin:0;padding:0 10px}
+#exp li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 8px;border-top:1px solid var(--linea);border-left:4px solid var(--sano);transition:background .3s,border-color .3s}
+#exp .num{font-size:12px;font-weight:700;color:var(--gris);font-variant-numeric:tabular-nums}
+#exp b{display:block;font-weight:600;font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#exp i{display:block;font-style:normal;font-size:12.5px;color:var(--gris);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#exp i s{opacity:.7} #exp i u{text-decoration:none;font-weight:700;color:var(--hostil)}
+#exp .est{font-size:12px;font-weight:700;border-radius:4px;padding:1px 8px;border:1.5px solid var(--sano);color:var(--sano);white-space:nowrap}
+#exp li.protegido .est,#exp li.restaurado .est{background:var(--sano);color:var(--papel)}
+#exp li.protegido,#exp li.restaurado{background:var(--sano-suave);animation:entra .45s ease-out}
+#exp li.negado{border-left-color:var(--trampa);background:var(--trampa-suave);animation:entra .45s ease-out}
+#exp li.negado .est{background:var(--trampa);border-color:var(--trampa);color:var(--papel)}
+#exp li.riesgo{border-left-color:var(--alta);animation:tiembla .45s ease}
+#exp li.riesgo .est{background:var(--alta);border-color:var(--alta);color:var(--papel)}
+#exp li.visto,#exp li.copiado,#exp li.alterado,#exp li.cifrado{border-left-color:var(--hostil);background:var(--hostil-suave);animation:tiembla .45s ease}
+#exp li.visto .est,#exp li.copiado .est,#exp li.alterado .est,#exp li.cifrado .est{background:var(--hostil);border-color:var(--hostil);color:var(--papel)}
+#exp li.cifrado b,#exp li.cifrado i{font-family:monospace;color:var(--hostil);letter-spacing:.02em}
+#datos-nota{margin:6px 12px 0;padding:6px 10px;border-radius:6px;font-size:13px;color:var(--gris);border-left:4px solid var(--linea)}
+#datos-nota.bien{color:var(--tinta);background:var(--sano-suave);border-left-color:var(--sano);font-weight:600}
+#datos-nota.mal{color:var(--tinta);background:var(--hostil-suave);border-left-color:var(--hostil);font-weight:600}
+.lateral>.tarjeta:first-child{min-height:170px}
+@media (max-height:800px){#consulta{font-size:13.5px;padding:5px 10px}#exp li{padding:2px 8px}#exp b{font-size:13.5px;line-height:1.15}#exp i{font-size:12px;line-height:1.2}#datos h2{padding:7px 14px 4px}#datos-nota{font-size:12.5px;padding:4px 10px}.lateral>.tarjeta:first-child{min-height:110px}.ataque span{display:none}.ataque{padding:4px 12px 5px}#tira{padding-top:10px;gap:8px}main{padding-top:10px;padding-bottom:10px;gap:10px}.lateral{gap:10px}}
+
+@media (max-height:980px){.ataque span{display:none}.ataque{padding:5px 12px 6px}#tira{gap:8px}}
+@media (max-width:1500px){#tira{grid-template-columns:repeat(4,minmax(0,1fr))}.ataque{padding:5px 12px 6px}}
+@media (max-width:1100px){body{height:auto}#tira{grid-template-columns:repeat(3,minmax(0,1fr))}main{grid-template-columns:1fr}#mapa{max-height:none}.rollo{max-height:70vh}}
+@media (max-width:620px){#tira{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">
+    <h1>Clínica bajo ataque: demostración en vivo</h1>
+    <p>Los ataques son reales dentro del laboratorio aislado. Los de borde azul son simulaciones con guion fijo: no envían nada. Los datos de pacientes son ficticios.</p>
+  </div>
+  <div class="proteccion">
+    <span id="rot-fw">Firewall de la clínica</span>
+    <div class="conmutador" role="group" aria-labelledby="rot-fw">
+      <button id="fw-despues" aria-pressed="true">Con protección</button>
+      <button id="fw-antes" class="sin" aria-pressed="false">Sin protección</button>
+    </div>
+  </div>
+  <button class="secundario" id="b-quitar">Quitar bloqueos</button>
+  <button class="secundario" id="b-cero">Empezar de cero</button>
+</header>
+<div id="aviso" role="status"></div>
+
+<nav id="tira" aria-label="Ataques disponibles"></nav>
+
+<main>
+  <section class="tarjeta" id="escena" aria-label="Mapa de la red">
+    <svg id="mapa" viewBox="0 0 1000 540" role="img" aria-label="Mapa de la red de la clínica con el recorrido de cada ataque">
+      <rect class="zona" x="16" y="40" width="250" height="470" rx="14"/>
+      <text class="zona-t" x="34" y="68">Internet (simulada)</text>
+      <rect class="zona clinica" x="400" y="16" width="584" height="508" rx="14"/>
+      <text class="zona-t" x="600" y="46" style="fill:var(--sano)">Red de la clínica</text>
+      <g id="capa-cables"></g><g id="capa-nodos"></g><g id="capa-paq"></g>
+    </svg>
+    <div id="subtitulo" aria-live="polite">
+      <p id="sub-t">Elige un ataque de la fila de arriba</p>
+      <p id="sub-n">Verás su recorrido en el mapa y, a la derecha, cómo responde la clínica en cada momento.</p>
+      <pre id="consulta" class="cod" hidden></pre>
+    </div>
+    <div id="marcador">
+      <span class="fw"><b id="m-fw">0</b>detenidos por el firewall</span>
+      <span class="app"><b id="m-app">0</b>negados por la aplicación o atrapados</span>
+      <span class="pasaron"><b id="m-pas">0</b>que lograron pasar</span>
+    </div>
+  </section>
+
+  <div class="lateral">
+  <section class="tarjeta" aria-label="Respuesta de la clínica">
+    <div class="pestanas" role="tablist">
+      <button role="tab" id="p-ataque" aria-selected="true">Este ataque</button>
+      <button role="tab" id="p-todas" aria-selected="false">Todas las alertas</button>
+    </div>
+    <div class="rollo" id="v-ataque">
+      <ol id="linea"></ol>
+      <p class="vacio" id="linea-vacia">Aún no has lanzado ningún ataque. Aquí aparecerá, en orden, lo que hace el atacante y lo que detecta la clínica.</p>
+      <p id="veredicto" role="status"></p>
+    </div>
+    <div class="rollo" id="v-todas" hidden>
+      <div class="filtros" id="filtros" role="group" aria-label="Filtrar por gravedad"></div>
+      <div id="alertas"></div>
+    </div>
+    <div class="pie"><span id="bloqueos-txt">Sin direcciones bloqueadas.</span> <a href="http://127.0.0.1:8090/" target="_blank" rel="noopener">Abrir el panel técnico original</a></div>
+  </section>
+  <section class="tarjeta" id="datos" aria-label="Expedientes de la clínica">
+    <h2>Expedientes de la clínica <a href="/expedientes" target="panel-expedientes">Ver en grande</a></h2>
+    <ul id="exp"></ul>
+    <p id="datos-nota" role="status"></p>
+  </section>
+  </div>
+</main>
+
+<script src="expedientes-datos.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const SVG = 'http://www.w3.org/2000/svg';
+const el = (n, a = {}, t) => { const e = document.createElementNS(SVG, n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; return e; };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sinMov = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+// ------------------------------------------------------------------ mapa ----
+const NODOS = {
+  atacante: { x: 140, y: 160, t: 'Atacante', s: 'en Internet', c: 'malo' },
+  c2:       { x: 140, y: 410, t: 'Servidor de mando', s: 'del atacante, 10.30.0.50', c: 'malo' },
+  fw:       { x: 400, y: 280, t: 'Firewall', s: 'y detector de intrusos', c: 'muro' },
+  portal:   { x: 660, y: 140, t: 'Portal antiguo', s: 'servidor trampa' },
+  api:      { x: 660, y: 280, t: 'Sitio web y API', s: 'expedientes y citas' },
+  bd:       { x: 880, y: 280, t: 'Base de datos', s: 'cifrada' },
+  estacion: { x: 660, y: 440, t: 'Computadora interna', s: 'recepción, 10.30.6.30' },
+  vigia:    { x: 880, y: 110, t: 'Monitor Vigía', s: 'vigila y ordena bloqueos' },
+};
+const ANCHO = 172, ALTO = 58, CABLES = {};
+for (const [a, b] of [['atacante', 'fw'], ['c2', 'fw'], ['fw', 'portal'], ['fw', 'api'], ['fw', 'estacion'], ['api', 'bd']]) {
+  const l = el('line', { class: 'cable', x1: NODOS[a].x, y1: NODOS[a].y, x2: NODOS[b].x, y2: NODOS[b].y });
+  CABLES[`${a}-${b}`] = CABLES[`${b}-${a}`] = l; $('#capa-cables').append(l);
+}
+for (const a of ['fw', 'api', 'portal']) $('#capa-cables').append(el('line', { class: 'aviso-l', x1: NODOS[a].x, y1: NODOS[a].y, x2: NODOS.vigia.x, y2: NODOS.vigia.y }));
+for (const [id, n] of Object.entries(NODOS)) {
+  const g = el('g', { class: `nodo ${n.c || ''}`, id: `n-${id}` }), r = { x: n.x - ANCHO / 2, y: n.y - ALTO / 2, width: ANCHO, height: ALTO, rx: id === 'fw' ? 6 : 12 };
+  g.append(el('rect', { class: 'halo', ...r }), el('rect', { class: 'caja', ...r }), el('text', { x: n.x, y: n.y - 4 }, n.t), el('text', { class: 'sub', x: n.x, y: n.y + 15 }, n.s));
+  $('#capa-nodos').append(g);
+}
+// Archivos de la clínica (solo en el ejercicio de ransomware): 7 documentos que se cifran y se recuperan
+const NOMBRESF = ['expediente 1', 'expediente 2', 'expediente 3', 'expediente 4', 'expediente 5', 'informe.csv', 'copia/nota'];
+const FPOS = [[815, 410], [855, 410], [895, 410], [935, 410], [835, 460], [875, 460], [915, 460]];
+const gfiles = el('g', { id: 'archivos' });
+gfiles.append(el('rect', { class: 'fcaja', x: 788, y: 380, width: 186, height: 116, rx: 10 }), el('text', { class: 'fcaja-t', x: 881, y: 398 }, 'Archivos de la clínica'));
+FPOS.forEach(([x, y], i) => {
+  const g = el('g', { class: 'archivo sano', id: `f-${i}` });
+  g.append(el('path', { class: 'doc', d: `M${x - 11} ${y - 14} h16 l6 6 v22 h-22 z` }),
+    el('path', { class: 'lin', d: `M${x - 6} ${y - 2} h12 M${x - 6} ${y + 3} h12 M${x - 6} ${y + 8} h8` }));
+  const lk = el('g', { class: 'candado' });
+  lk.append(el('rect', { x: x - 5, y: y - 1, width: 10, height: 8, rx: 1.5, fill: 'var(--hostil)' }),
+    el('path', { d: `M${x - 3} ${y - 1} v-3 a3 3 0 0 1 6 0 v3`, fill: 'none', stroke: 'var(--hostil)', 'stroke-width': 1.6 }));
+  g.append(lk); g.append(el('title', {}, NOMBRESF[i])); gfiles.append(g);
+});
+$('#mapa').append(gfiles);
+const ponerArchivo = (i, estado) => { const g = $(`#f-${i}`); if (g) g.setAttribute('class', `archivo ${estado}`); };
+const mostrarArchivos = (ver) => { $('#archivos').classList.toggle('ver', ver); if (ver) FPOS.forEach((_, i) => ponerArchivo(i, 'sano')); };
+const sub = (id, txt) => { $(`#n-${id} .sub`).textContent = txt; };
+function destello(id, estado, ms = 900) { const g = $(`#n-${id}`), c = `f-${estado}`; g.classList.add(c); setTimeout(() => g.classList.remove(c), ms); }
+function usarCables(ruta) { for (let i = 1; i < ruta.length; i++) { const c = CABLES[`${ruta[i - 1]}-${ruta[i]}`]; if (c) { c.classList.add('uso'); clearTimeout(c._t); c._t = setTimeout(() => c.classList.remove('uso'), 900); } } }
+const marcador = { fw: 0, app: 0, pas: 0 };
+function pintarMarcador() { $('#m-fw').textContent = marcador.fw; $('#m-app').textContent = marcador.app; $('#m-pas').textContent = marcador.pas; }
+
+function onda(x, y, color, cruz) {
+  const o = el('circle', { class: 'onda', cx: x, cy: y, r: 6, stroke: color }); $('#capa-paq').append(o);
+  const x0 = cruz ? el('text', { class: 'equis', x, y, fill: color }, '✕') : null; if (x0) $('#capa-paq').append(x0);
+  const t0 = performance.now();
+  (function f(t) { const k = Math.min(1, (t - t0) / 650); o.setAttribute('r', 6 + 28 * k); o.setAttribute('opacity', 1 - k);
+    if (k < 1) requestAnimationFrame(f); else { o.remove(); setTimeout(() => x0 && x0.remove(), 350); } })(t0);
+}
+// Dibujos de los paquetes (trazos sobre una insignia redonda), en una caja de 24x24
+const ICONOS = {
+  virus: '<circle class="trazo" cx="12" cy="12" r="4.6"/><path d="M12 2.5v3.2M12 18.3v3.2M2.5 12h3.2M18.3 12h3.2M5.3 5.3l2.3 2.3M16.4 16.4l2.3 2.3M5.3 18.7l2.3-2.3M16.4 7.6l2.3-2.3"/>',
+  llave: '<circle class="trazo" cx="8" cy="15.5" r="3.8"/><path d="M10.8 12.7L20 3.5M16.5 7l3 3M13.6 9.9l2.4 2.4"/>',
+  lupa: '<circle class="trazo" cx="10.5" cy="10.5" r="5.8"/><path d="M15 15l6 6"/>',
+  antena: '<circle class="trazo" cx="12" cy="17.5" r="1.4"/><path d="M8 13.4a5.7 5.7 0 0 1 8 0M4.8 10.2a10.2 10.2 0 0 1 14.4 0M1.8 7a14.4 14.4 0 0 1 20.4 0"/>',
+  documento: '<path d="M6.5 2.8h7.2l4 4v14.4H6.5zM13.5 2.8v4.2h4.2M9.6 12h5M9.6 16h5"/>',
+  datos: '<ellipse class="trazo" cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>',
+  ok: '<path d="M5 12.5l4.6 4.6L19.2 7.3"/>',
+  campana: '<path d="M6.5 17v-5.8a5.5 5.5 0 0 1 11 0V17l1.6 2H4.9zM10.2 21.5h3.6"/>',
+  escudo: '<path d="M12 2.8l7.2 3v5.4c0 5-3.6 8.6-7.2 10-3.6-1.4-7.2-5-7.2-10V5.8zM8.8 12l2.3 2.3 4.2-4.4"/>',
+};
+function iconoDe(estado, etiqueta) {
+  const e = etiqueta || '';
+  if (estado === 'permitido' && !/puerto/.test(e)) return 'ok';
+  if (/contraseña|sesión alterada/.test(e)) return 'llave';
+  if (/expediente|usuarios/.test(e)) return 'documento';
+  if (/respaldo/.test(e)) return 'datos';
+  if (/señal|DNS/.test(e)) return 'antena';
+  if (/puerto|reintento/.test(e)) return 'lupa';
+  return actual?.id === 'escaneo' ? 'lupa' : 'virus';
+}
+// Mueve un punto (con rotulo opcional) por una lista de coordenadas y avisa al llegar
+function mover(pts, { color, radio = 13, icono = 'virus', rotulo, ladoRotulo = -1, velocidad = 0.46 }, alLlegar) {
+  const ult = pts[pts.length - 1];
+  if (sinMov || repitiendo || document.hidden) return alLlegar(ult);
+  const largos = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+  const total = largos.reduce((a, b) => a + b, 0), dur = total / velocidad;
+  const c = el('g', { class: 'paq' }), tx = rotulo ? el('text', { class: 'rotulo', fill: color }, rotulo) : null;
+  c.innerHTML = `<circle r="${radio}" fill="${color}"/><g transform="translate(${-radio * 0.72},${-radio * 0.72}) scale(${radio * 0.06})">${ICONOS[icono] || ''}</g>`;
+  $('#capa-paq').append(c); if (tx) $('#capa-paq').append(tx);
+  const t0 = performance.now();
+  (function f(t) {
+    let d = Math.min(1, (t - t0) / dur) * total, i = 0;
+    while (i < largos.length - 1 && d > largos[i]) d -= largos[i++];
+    const k = largos[i] ? d / largos[i] : 1, x = pts[i].x + (pts[i + 1].x - pts[i].x) * k, y = pts[i].y + (pts[i + 1].y - pts[i].y) * k;
+    c.setAttribute('transform', `translate(${x},${y})`); if (tx) { tx.setAttribute('x', x); tx.setAttribute('y', y + (ladoRotulo < 0 ? -radio - 7 : radio + 17)); }
+    if (t - t0 < dur) requestAnimationFrame(f); else { c.remove(); if (tx) setTimeout(() => tx.remove(), 500); alLlegar(ult); }
+  })(t0);
+}
+let lado = -1;
+function viajar({ ruta, estado, etiqueta }) {
+  let pts = ruta.map((n) => ({ x: NODOS[n].x, y: NODOS[n].y }));
+  if (estado === 'bloqueado') { // se detiene justo antes de cruzar el firewall
+    const i = Math.max(1, ruta.indexOf('fw')); pts = pts.slice(0, i + 1);
+    const a = pts[i - 1], b = pts[i], d = Math.hypot(b.x - a.x, b.y - a.y), k = Math.max(0, (d - 104) / d);
+    pts[i] = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  }
+  usarCables(ruta); lado = -lado;
+  const fin = ruta[ruta.length - 1];
+  mover(pts, { color: estado === 'permitido' ? '#35C2B4' : '#F0625A', icono: iconoDe(estado, etiqueta), rotulo: etiqueta, ladoRotulo: lado }, ({ x, y }) => {
+    if (estado === 'bloqueado') { marcador.fw++; onda(x, y, '#F0625A', true); destello('fw', 'bloqueado', 500); }
+    else if (estado === 'entregado') { marcador.pas++; onda(x, y, '#F0625A'); destello(fin, 'entregado'); }
+    else if (estado === 'permitido') { onda(x, y, '#35C2B4'); destello(fin, 'permitido'); }
+    else { marcador.app++; onda(x, y, '#EDB04A', true); destello(fin, estado); }
+    pintarMarcador();
+  });
+}
+const cola = []; let bombeando = false;
+function encolar(p) { cola.push(p); if (!bombeando) { bombeando = true; (function sig() { const x = cola.shift(); if (!x) { bombeando = false; return; } viajar(x); setTimeout(sig, document.hidden ? 0 : 240); })(); } }
+// Aviso de una fuente al monitor (verde) y orden del monitor al firewall
+const ORIGEN = { ids: 'fw', 'ids-e6': 'fw', firewall: 'fw', respuesta: 'fw', api: 'api', nginx: 'api', senuelo: 'portal' };
+function avisoAlMonitor(fuente) {
+  const o = ORIGEN[fuente]; if (!o) return destello('vigia', 'alerta', 1200);
+  mover([NODOS[o], NODOS.vigia], { color: '#35C2B4', radio: 10, icono: 'campana', velocidad: 0.6 }, () => destello('vigia', 'alerta', 1200));
+}
+function ordenDeBloqueo() {
+  mover([NODOS.vigia, NODOS.fw], { color: '#35C2B4', radio: 15, icono: 'escudo', rotulo: 'orden de bloqueo', velocidad: 0.38 }, () => {
+    destello('fw', 'bloqueado', 1400); onda(NODOS.fw.x, NODOS.fw.y, '#35C2B4');
+    CABLES['atacante-fw'].classList.add('cortado'); $('#n-atacante').classList.add('baneado');
+  });
+}
+
+// ------------------------------------------------------------ expedientes ----
+// Tarjeta pequeña de expedientes. Los datos y las reglas están en expedientes-datos.js (compartidos
+// con la página grande, /expedientes). Es una representación: no toca la base de datos del laboratorio.
+const estadoExp = []; let relojesExp = [], efectoHecho = false;
+$('#exp').innerHTML = EXPED.map((x, i) => `<li id="e-${i}"><span class="num">${x.n}</span><span><b></b><i></i></span><span class="est"></span></li>`).join('');
+function ponerExp(i, estado) {
+  const x = EXPED[i], li = $(`#e-${i}`), cif = estado === 'cifrado'; estadoExp[i] = estado; li.className = estado;
+  li.querySelector('b').textContent = cif ? ruido(x.p) : x.p;
+  li.querySelector('i').innerHTML = cif ? esc(ruido(`${x.k}: ${x.v}`)) : estado === 'alterado' ? `${esc(x.k)}: <s>${esc(x.v)}</s> <u>${esc(x.alt)}</u>` : `${esc(x.k)}: ${esc(x.v)}`;
+  li.querySelector('.est').textContent = ETQ[estado];
+}
+function notaDatos(txt, clase = '') { const n = $('#datos-nota'); n.textContent = txt; n.className = clase; }
+function luego(ms, f) { if (!ms || sinMov) return f(); relojesExp.push(setTimeout(f, ms)); }
+function todosExp(estado, saltar = []) { EXPED.forEach((_, i) => { if (!saltar.includes(estadoExp[i])) luego(i * 160, () => ponerExp(i, estado)); }); }
+function reiniciarDatos() { relojesExp.forEach(clearTimeout); relojesExp = []; efectoHecho = false; EXPED.forEach((_, i) => ponerExp(i, 'integro')); notaDatos(NOTA_BASE); }
+function danarDatos() {   // el laboratorio informo que el ataque paso: se dibuja su consecuencia sobre los datos
+  const e = actual && EFECTO[actual.id]; if (!e || efectoHecho) return;
+  efectoHecho = true; todosExp(e[0]); notaDatos(e[1], 'mal');
+}
+function expedienteTocado(d) {   // usuario interno: cada peticion apunta a un expediente concreto
+  const i = EXP_DE_ETIQUETA[d.etiqueta]; if (i == null) return;
+  luego(repitiendo ? 0 : 1300, () => {   // cuando el paquete llega a la API en el mapa
+    if (d.estado === 'entregado') { ponerExp(i, 'visto'); notaDatos(`La API entregó el ${EXPED[i].n} a quien no debía verlo: se pierde la confidencialidad.`, 'mal'); }
+    else if (d.estado === 'bloqueado') ponerExp(i, 'protegido');
+    else { ponerExp(i, 'negado'); notaDatos(`La aplicación negó el acceso al ${EXPED[i].n} y avisó al monitor.`, 'bien'); }
+  });
+}
+function cierreDatos(mal) {   // al terminar un ataque de red
+  if (efectoHecho || estadoExp.includes('visto')) return;
+  if (mal) return notaDatos('Los expedientes no cambiaron, pero el ataque no fue detenido ni detectado a tiempo.');
+  todosExp('protegido', ['negado']);
+  notaDatos(actual?.id === 'inyeccion' ? 'Las peticiones cayeron en el portal trampa, que no guarda datos: los expedientes reales siguen íntegros.'
+    : `Los ${EXPED.length} expedientes siguen íntegros: el ataque no llegó a los datos.`, 'bien');
+}
+reiniciarDatos();
+
+// ---------------------------------------------------------------- ataques ----
+let repitiendo = false;   // true mientras se procesa un evento repetido del historial
+let ATAQUES = [], actual = null, t0 = 0, escucha = false, pasoMalo = false, ocupado = null, ipAtacante = null, modoFw = 'despues';
+const mostradas = new Set();
+const QUIEN = { externo: 'Desde Internet', lan: 'Desde dentro de la clínica', servidor: 'Desde un servidor de la clínica', ransomware: 'Cifra los archivos de la clínica' };
+const ACTOR = { externo: 'atacante', lan: 'estacion', servidor: 'api' };
+const SELLO = { bloqueado: 'Detenido por el firewall', rechazado: 'Negado por la aplicación', senuelo: 'Cayó en la trampa', entregado: 'El ataque pasó', permitido: 'Tráfico legítimo', ok: 'Hecho', parcial: 'Contenido a tiempo', mal: 'No se pudo' };
+function aviso(txt, clase = '') { const a = $('#aviso'); a.className = txt ? `ver ${clase}` : ''; a.innerHTML = txt || ''; }
+function subtitulo(t, n = '') { $('#sub-t').textContent = t; $('#sub-n').textContent = n; }
+async function post(ruta) {
+  const r = await fetch(ruta, { method: 'POST', headers: { 'x-panel-demo': '1' } });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'El panel no pudo completar la acción.'); }
+}
+function bloquearBotones(si) { for (const b of document.querySelectorAll('.ataque,.secundario,.conmutador button')) b.disabled = si; }
+function pestana(cual) {
+  $('#p-ataque').setAttribute('aria-selected', cual === 'ataque'); $('#p-todas').setAttribute('aria-selected', cual === 'todas');
+  $('#v-ataque').hidden = cual !== 'ataque'; $('#v-todas').hidden = cual !== 'todas';
+}
+$('#p-ataque').onclick = () => pestana('ataque'); $('#p-todas').onclick = () => pestana('todas');
+function entrada(clase, quien, titulo, nota = '') {
+  const li = document.createElement('li'); li.className = `${clase} entra`;
+  li.innerHTML = `<span class="quien">${esc(quien)}</span><b>${esc(titulo)}</b><span class="extra"></span><span class="nota">${esc(nota)}</span>`;
+  $('#linea').append(li); li.scrollIntoView({ block: 'nearest', behavior: sinMov ? 'auto' : 'smooth' }); return li;
+}
+function limpiarEscena() {
+  marcador.fw = marcador.app = marcador.pas = 0; pintarMarcador(); pasoMalo = false; mostradas.clear(); reiniciarDatos();
+  $('#linea').innerHTML = ''; $('#veredicto').textContent = ''; $('#veredicto').className = ''; verCodigo('');
+  for (const n of document.querySelectorAll('.nodo.actuando')) n.classList.remove('actuando');
+}
+function pintarTira() {
+  $('#tira').innerHTML = ATAQUES.map((a) => `<button class="ataque${a.simulado ? ' sim' : ''}" data-id="${a.id}" title="${esc(a.resumen)}"><b>${esc(a.nombre)}</b><span>${a.simulado ? esc(a.donde) : QUIEN[a.actor]}</span></button>`).join('');
+  for (const b of document.querySelectorAll('.ataque')) b.onclick = () => lanzar(b.dataset.id);
+}
+function prepararEscena(id) {
+  actual = ATAQUES.find((x) => x.id === id); limpiarEscena(); pestana('ataque');
+  $('#linea-vacia').hidden = true; t0 = Date.now(); escucha = true;
+  subtitulo(actual.nombre, actual.resumen);
+  if (actual.actor === 'ransomware') mostrarArchivos(true);
+  else { mostrarArchivos(false); $(`#n-${ACTOR[actual.actor]}`).classList.add('actuando'); }
+  bloquearBotones(true); document.querySelector(`.ataque[data-id="${id}"]`).classList.add('activo');
+}
+async function lanzar(id) {
+  const sim = SIMULADOS.find((x) => x.id === id); if (sim) return lanzarSimulado(sim);
+  prepararEscena(id);
+  try { await post(`/api/ataques/${id}`); } catch (e) { aviso(esc(e.message)); finAtaque(); }
+}
+function finAtaque() {
+  bloquearBotones(false); for (const b of document.querySelectorAll('.ataque.activo')) b.classList.remove('activo');
+  for (const n of document.querySelectorAll('.nodo.actuando')) n.classList.remove('actuando');
+  const mio = actual; setTimeout(() => { if (actual === mio && !document.querySelector('.ataque.activo')) escucha = false; }, 6000);
+}
+
+// ------------------------------------------------------------ simulaciones ----
+// Pruebas de la presentación que no se lanzan contra el laboratorio. Son un GUION FIJO que vive solo
+// en esta página: no hay fetch, ni docker, ni base de datos. Usan las mismas piezas que los ataques
+// reales (mapa, línea de tiempo, expedientes) y el conmutador del firewall decide qué versión se cuenta:
+// "Sin protección" = la API vulnerable de antes del proyecto; "Con protección" = la API segura.
+const K = (s) => `<span class="k">${s}</span>`, C = (s) => `<span class="c">${esc(s)}</span>`;
+const INY = (s) => `<mark class="iny">${esc(s)}</mark>`, PAR = (s) => `<mark class="par">${esc(s)}</mark>`;
+const CARGA = "' OR '1'='1";
+// La misma consulta que arma la API vulnerable del proyecto (app/api-vulnerable/src/server.js)
+const sqlPegada = (u, c) => `${K('SELECT')} id, username, rol ${K('FROM')} usuarios\n${K('WHERE')} username = '${u}' ${K('AND')} password = '${c}'`;
+const sqlParam = (u, c) => `${K('SELECT')} id, username, rol ${K('FROM')} usuarios\n${K('WHERE')} username = ${PAR('?')} ${K('AND')} password = ${PAR('?')}\n${C('datos aparte, solo texto:')} "${u}", "${c}"`;
+const R_SIM_ATK = ['atacante', 'fw', 'api'], R_SIM_EST = ['estacion', 'fw', 'api'], R_SIM_BD = ['api', 'bd'];
+const SIMULADOS = [
+  {
+    id: 'sim-sqli', nombre: 'Inyección SQL en el inicio de sesión', actor: 'externo', simulado: true, donde: 'Simulación, desde Internet',
+    resumen: "Simulación: el atacante escribe ' OR '1'='1 como contraseña para entrar como admin sin conocerla.",
+    guion: (prot) => ({
+      mal: !prot,
+      veredicto: prot ? `La API protegida usa consultas parametrizadas: trató ${CARGA} como texto y negó el acceso. El monitor registró el intento.`
+        : 'La API pegó el texto del atacante dentro de la consulta y le dio acceso como admin sin conocer la contraseña. Nadie recibió una alerta.',
+      datos: 'La inyección no cambió la consulta: los expedientes siguen íntegros.',
+      pasos: [
+        { quien: 'Personal de la clínica', clase: 'def', titulo: 'Recepción inicia sesión con sus datos de siempre',
+          paquetes: [[R_SIM_EST, 'permitido', 'inicio de sesión'], [R_SIM_BD, 'permitido', 'consulta']],
+          codigo: prot ? sqlParam('recepcion.demo', 'Citas-2026') : sqlPegada('recepcion.demo', 'Citas-2026'),
+          estado: 'permitido', nota: prot ? 'Consulta normal: la base de datos encuentra 1 usuario. Lo escrito viaja aparte de la consulta.'
+            : 'Consulta normal: la base de datos encuentra 1 usuario. Pero lo escrito queda mezclado con las instrucciones.' },
+        { titulo: `El atacante escribe ${CARGA} como contraseña de admin`,
+          paquetes: [[R_SIM_ATK, prot ? 'rechazado' : 'entregado', CARGA]],
+          codigo: `${C(prot ? 'lo que el atacante quiere provocar:' : 'consulta concatenada resultante:')}\n${sqlPegada('admin', INY(CARGA))}`,
+          estado: prot ? 'rechazado' : 'entregado',
+          nota: prot ? 'En rojo, lo inyectado. La API protegida nunca arma la consulta pegando texto, así que esa consulta no llega a existir.'
+            : 'En rojo, lo inyectado. Su primera comilla cierra el dato; lo que sigue ya no es una contraseña, es parte de la instrucción.' },
+        prot
+          ? { quien: 'Clínica', clase: 'blk', titulo: 'La API usa una consulta parametrizada', tituloFin: 'Acceso denegado',
+              paquetes: [[R_SIM_BD, 'permitido', 'consulta con parámetros']],
+              codigo: sqlParam('admin', INY(CARGA)), estado: 'ok',
+              nota: `Acceso denegado. La base de datos busca una contraseña que sea literalmente ${CARGA}: no existe, 0 filas.`,
+              alerta: ['MEDIA', 'VIG-15', `Entrada con sintaxis SQL en el inicio de sesión (usuario: admin)`, 'api'] }
+          : { titulo: 'La base de datos ejecuta la consulta alterada', tituloFin: 'Acceso concedido como admin',
+              paquetes: [[R_SIM_BD, 'entregado', 'consulta alterada']],
+              codigo: `${K('WHERE')} (username = 'admin' ${K('AND')} password = '')\n   ${INY("OR '1'='1'")}   ${C('-- siempre verdadero')}`,
+              estado: 'entregado', nota: "Acceso concedido como admin (resultado simulado). '1'='1' se cumple en todas las filas y la API toma la primera: la del administrador.",
+              efecto: () => { efectoHecho = true; todosExp('copiado'); notaDatos('Con sesión de administrador el atacante puede leer todos los expedientes: se pierde la confidencialidad.', 'mal'); } },
+      ],
+    }),
+  },
+  {
+    id: 'sim-idor', nombre: 'Control de acceso (IDOR)', actor: 'lan', simulado: true, donde: 'Simulación, desde dentro',
+    resumen: 'Simulación: una cuenta válida cambia el número del expediente en la dirección para ver el de otro paciente.',
+    guion: (prot) => ({
+      mal: !prot,
+      veredicto: prot ? 'La API segura comprobó de quién es el expediente, respondió "no encontrado" y avisó al monitor.'
+        : 'Bastó cambiar un número en la dirección: la API vulnerable solo revisó que hubiera sesión, no a quién pertenece el expediente.',
+      datos: 'El expediente ajeno no se entregó: los datos siguen protegidos.',
+      pasos: [
+        { quien: 'Personal de la clínica', clase: 'def', titulo: 'Una doctora abre el expediente de su paciente',
+          paquetes: [[R_SIM_EST, 'permitido', 'expediente 7']],
+          codigo: `${K('GET')} /api/pacientes/7\n${C('sesión: Dra. Paredes')}`,
+          estado: 'permitido', nota: 'EXP-0007 es su paciente: acceso legítimo.' },
+        { quien: 'Usuario interno', titulo: 'Cambia el 7 por un 12 en la dirección',
+          paquetes: [[R_SIM_EST, prot ? 'rechazado' : 'entregado', 'expediente 12']],
+          codigo: `${K('GET')} /api/pacientes/${INY('12')}\n${C('sesión: Dra. Paredes')}\n` + (prot
+            ? `${K('if')} (paciente.medico_id !== usuario.id)\n  → auditar(${PAR('IDOR_BLOQUEADO')}); responder 404`
+            : `${K('SELECT')} * ${K('FROM')} pacientes ${K('WHERE')} id = ${INY('12')}`),
+          estado: prot ? 'rechazado' : 'entregado',
+          nota: prot ? 'HTTP 404 "Paciente no encontrado": la API revisa de quién es el expediente y ni siquiera revela que existe.'
+            : 'HTTP 200 (simulado): la consulta pregunta qué expediente, pero nunca de quién es. Entrega el de un paciente del Dr. Quintero.',
+          alerta: prot ? ['ALTA', 'VIG-13', 'Expediente 12 pedido por una médica a la que no está asignado', 'api'] : null,
+          efecto: () => { if (prot) return ponerExp(1, 'negado');
+            efectoHecho = true; ponerExp(1, 'visto'); notaDatos(`La API entregó el ${EXPED[1].n} a quien no debía verlo: se pierde la confidencialidad.`, 'mal'); } },
+      ],
+    }),
+  },
+  {
+    id: 'sim-honeytoken', nombre: 'Honeytoken (expediente trampa)', actor: 'lan', simulado: true, donde: 'Simulación, desde dentro',
+    resumen: 'Simulación: alguien con una sesión válida pide el expediente 31, un registro señuelo que nadie debería abrir.',
+    guion: (prot) => ({
+      mal: !prot,
+      veredicto: prot ? 'Una sola consulta al registro trampa bastó para una alerta crítica con la cuenta y el equipo de origen. Al ser interno, el monitor no bloquea solo: la cuenta se contiene a mano.'
+        : 'Antes del proyecto no había registro trampa ni monitor: alguien recorrió los expedientes con una cuenta válida y nadie se enteró.',
+      datos: 'El registro trampa delató al intruso y los expedientes reales no se tocaron.',
+      pasos: [
+        ...(prot ? [{ quien: 'Clínica', clase: 'def', titulo: 'La clínica siembra un expediente que es una trampa (EXP-0031)',
+          codigo: `${C('los listados normales lo dejan fuera:')}\n${K('SELECT')} … ${K('FROM')} pacientes ${K('WHERE')} ${PAR('honeytoken = 0')}`,
+          estado: 'ok', nota: 'No pertenece a ningún paciente y el personal nunca lo ve en pantalla: nadie tiene un motivo legítimo para abrirlo.' }] : []),
+        { quien: 'Usuario interno', titulo: 'Una cuenta válida pide el expediente 31',
+          paquetes: [[R_SIM_EST, prot ? 'rechazado' : 'entregado', 'expediente 31']],
+          codigo: `${K('GET')} /api/pacientes/${INY('31')}\n${C('sesión: enf.garcia')}\n` + (prot
+            ? `${K('if')} (paciente.honeytoken)\n  → auditar(${PAR('ALERTA_HONEYTOKEN')}, 'CRITICA'); responder 404`
+            : `${K('SELECT')} * ${K('FROM')} pacientes ${K('WHERE')} id = ${INY('31')}`),
+          estado: prot ? 'rechazado' : 'entregado',
+          nota: prot ? 'HTTP 404 "Paciente no encontrado", igual que un número que no existe: el intruso no sabe que fue descubierto.'
+            : 'HTTP 200 (simulado): se entrega como cualquier otro expediente. Para la red es tráfico normal, no hay ninguna señal.',
+          alerta: prot ? ['CRITICA', 'VIG-12', 'Acceso al registro señuelo paciente:31 por enf.garcia', 'api'] : null,
+          efecto: () => { if (prot) return ponerExp(4, 'negado');
+            efectoHecho = true; ponerExp(4, 'visto'); todosExp('riesgo', ['visto']); notaDatos('Quien recorre los números de expediente puede seguir con los demás sin que nadie lo note.', 'mal'); } },
+      ],
+    }),
+  },
+  {
+    id: 'sim-metasploit', nombre: 'Laboratorio Metasploit (escaneo SMB)', actor: 'externo', simulado: true, donde: 'Simulación, desde Internet', origen: 'en Internet, 10.30.0.67',
+    resumen: 'Simulación: reproduce el laboratorio del 27 de noviembre de 2026, un escaneo SMB con Metasploit sin módulo de explotación.',
+    guion: (prot) => ({
+      mal: !prot,
+      veredicto: prot ? 'Así quedó registrado en el laboratorio: el firewall descartó el escaneo (7 paquetes), el detector de intrusos lo reconoció (3 alertas) y el monitor las correlacionó. La dirección no quedó bloqueada: el bloqueo automático exige 8 o más puertos en 30 s y aquí se probó uno solo.'
+        : 'Sin protección, el puerto 445 queda publicado hacia Internet y el escaneo llega hasta un servidor de la clínica.',
+      datos: 'El escaneo no pasó del firewall: los expedientes siguen íntegros.',
+      pasos: [
+        { titulo: 'Carga un módulo de escaneo de Metasploit, sin explotación',
+          codigo: `msf6 > ${K('use')} auxiliary/scanner/smb/smb_ms17_010\nmsf6 > ${K('set')} RHOSTS ${INY('10.30.0.254')}\nmsf6 > ${K('set')} RPORT ${INY('445')}`,
+          estado: 'ok', nota: 'El módulo solo pregunta si el equipo es vulnerable a MS17-010; no lo explota. En el laboratorio corrió en un contenedor aislado y desechable.' },
+        { titulo: 'Escanea el puerto 445 (archivos compartidos) de la clínica',
+          paquetes: prot ? [[['atacante', 'fw'], 'bloqueado', 'puerto 445'], [['atacante', 'fw'], 'bloqueado', null], [['atacante', 'fw'], 'bloqueado', null]]
+            : [[['atacante', 'fw', 'portal'], 'senuelo', 'puerto 445']],
+          codigo: prot ? `msf6 > ${K('run')}\n[-] 10.30.0.254:445 - Rex::ConnectionTimeout: The connection\n    with (10.30.0.254:445) ${PAR('timed out')}.\n[*] Scanned 1 of 1 hosts (100% complete)`
+            : `msf6 > ${K('run')}\n${C('(sin firewall, la conexión al 445 sí encuentra un servidor)')}`,
+          estado: prot ? 'bloqueado' : 'senuelo',
+          nota: prot ? 'Sin respuesta: el firewall descarta el 445 en el perímetro. El atacante no puede saber siquiera si hay algo detrás.'
+            : 'La conexión llega al recurso compartido del portal antiguo. En este laboratorio es una trampa; en una clínica real sería un servidor de archivos.',
+          alerta: prot ? ['ALTA', 'VIG-01', 'Suricata sid 9100001: 3 alertas, 10.30.0.67 → 10.30.0.254:445', 'ids'] : null,
+          efecto: () => { if (!prot) { efectoHecho = true; todosExp('riesgo'); notaDatos('El puerto 445 es una vía clásica para propagar ransomware: el atacante ya tiene un camino abierto.', 'mal'); } } },
+      ],
+    }),
+  },
+];
+const pausa = (ms) => new Promise((r) => setTimeout(r, sinMov || document.hidden ? 80 : ms));
+function verCodigo(html) { const c = $('#consulta'); c.hidden = !html; c.innerHTML = html || ''; }
+async function lanzarSimulado(a) {
+  const g = a.guion(modoFw === 'despues');
+  a.pasos = g.pasos.map((p) => p.titulo);
+  prepararEscena(a.id); escucha = false; ipAtacante = null;   // escucha apagada: no se mezclan alertas reales del monitor
+  if (a.actor === 'externo') { sub('atacante', a.origen || 'en Internet (simulado)'); $('#n-atacante').classList.remove('baneado'); CABLES['atacante-fw'].classList.remove('cortado'); }
+  try {
+    for (const p of g.pasos) {
+      const li = entrada(`${p.clase || 'atk'} en-curso`, p.quien || 'Atacante', p.titulo);
+      subtitulo(p.titulo, 'En curso…'); verCodigo(p.codigo);
+      if (p.codigo) li.insertAdjacentHTML('beforeend', `<pre class="cod">${p.codigo}</pre>`);
+      await pausa(900);
+      for (const [ruta, estado, etiqueta] of p.paquetes || []) { viajar({ ruta, estado, etiqueta }); await pausa(1100); }
+      await pausa(p.paquetes ? 900 : 1200);
+      if (actual !== a) return;
+      const sello = SELLO[p.estado];
+      li.classList.remove('en-curso'); li.querySelector('.extra').innerHTML = `<span class="sello s-${p.estado}">${esc(sello)}</span>`;
+      li.querySelector('.nota').textContent = p.nota; subtitulo(p.tituloFin || sello, p.nota);
+      if (p.efecto) p.efecto();
+      if (p.alerta) { const [sev, regla, detalle, fuente] = p.alerta;
+        const l2 = entrada('def', 'Clínica', NOMBRE[regla], detalle);
+        l2.querySelector('.extra').innerHTML = `<span class="sev ${sev}">${SEV[sev]}</span> <span class="sev simulada">alerta simulada</span>`; avisoAlMonitor(fuente); }
+      await pausa(3200);
+    }
+    if (actual !== a) return;
+    if (!g.mal && !efectoHecho) { todosExp('protegido', ['negado']); notaDatos(g.datos, 'bien'); }
+    const v = $('#veredicto'); v.textContent = `Simulación. ${g.veredicto}`; v.className = g.mal ? 'mal' : ''; v.scrollIntoView({ block: 'nearest' });
+    subtitulo(g.pasos.at(-1).tituloFin || (g.mal ? 'El ataque tuvo éxito' : 'La clínica resistió el ataque'), g.veredicto);
+  } finally { if (actual === a) finAtaque(); }
+}
+
+const MANEJ = {};
+MANEJ.inicio = (e) => { const d = JSON.parse(e.data);
+  // ataque lanzado desde la página de expedientes: esta página lo sigue igual
+  // (también al repetirse el historial: la escena se reconstruye desde cero)
+  if ((d._r || !document.querySelector('.ataque.activo')) && ATAQUES.some((x) => x.id === d.id)) { cola.length = 0; prepararEscena(d.id); }
+  t0 = d.t0 || t0;
+  if (d.actor === 'externo') { ipAtacante = d.ip; sub('atacante', `en Internet, ${d.ip}`); $('#n-atacante').classList.remove('baneado'); CABLES['atacante-fw'].classList.remove('cortado'); } };
+MANEJ.paquete = (e) => { const d = JSON.parse(e.data); if (d._r) viajar(d); else encolar(d); if (actual?.id === 'interno') expedienteTocado(d); };
+MANEJ.limpiar = () => { if (!document.querySelector('.ataque.activo')) { limpiarEscena(); mostrarArchivos(false); actual = null; escucha = false; $('#linea-vacia').hidden = false; } };
+MANEJ.paso = (e) => {
+  const d = JSON.parse(e.data); if (!actual) return;
+  const rw = actual.actor === 'ransomware';
+  if (d.estado === 'en-curso') {
+    const atk = !rw || d.i === 1;                       // en ransomware solo el paso de cifrado es ofensivo
+    actual._li = entrada(`${atk ? 'atk' : 'def'} en-curso`, atk ? (rw ? 'Ransomware' : 'Atacante') : 'Clínica', actual.pasos[d.i]);
+    if (rw && d.i === 1) $('#archivos').classList.add('actuando');
+    subtitulo(actual.pasos[d.i], 'En curso…'); return;
+  }
+  const li = actual._li; if (!li) return;
+  if (d.estado === 'entregado' || d.estado === 'mal') pasoMalo = true;
+  if (d.estado === 'entregado' && !rw) danarDatos();
+  const sello = SELLO[d.estado] || d.estado;
+  li.classList.remove('en-curso'); li.querySelector('.extra').innerHTML = `<span class="sello s-${d.estado}">${esc(sello)}</span>`;
+  li.querySelector('.nota').textContent = d.nota || ''; subtitulo(sello, d.nota || '');
+};
+MANEJ.prep = (e) => { const d = JSON.parse(e.data); subtitulo('Preparando el ejercicio', d.texto); };
+MANEJ.archivos = (e) => { const d = JSON.parse(e.data); d.estados.forEach((s, i) => ponerArchivo(i, s));
+  // los 5 primeros archivos del ejercicio son los expedientes de la tarjeta
+  EXPED.forEach((_, i) => { if (d.estados[i] === 'sano' && estadoExp[i] === 'cifrado') ponerExp(i, 'restaurado'); }); };
+MANEJ.archivo = (e) => { const d = JSON.parse(e.data); ponerArchivo(d.i, d.estado);
+  if (d.estado === 'cifrado') { if (d.i < EXPED.length) ponerExp(d.i, 'cifrado'); notaDatos('El ransomware está cifrando los archivos: lo cifrado deja de poder leerse (se pierde la disponibilidad).', 'mal'); }
+  else if (d.i < EXPED.length && estadoExp[d.i] !== 'cifrado') ponerExp(d.i, 'protegido'); };
+MANEJ.deteccion = (e) => {
+  const d = JSON.parse(e.data); const s = String(d.mttd).replace('.', ',');
+  destello('vigia', 'alerta', 1400); avisoAlMonitor('api');
+  entrada('def', 'Clínica', `El monitor de integridad detecta el cifrado${d.mttd != null ? ` en ${s} s` : ''}`, `${d.cifrados} archivo alterado. Compara el SHA-256 de cada archivo contra el respaldo varias veces por segundo.`);
+  subtitulo('El monitor detecta el cifrado', `Detección por integridad en ${s} s.`);
+};
+MANEJ.contencion = (e) => {
+  const d = JSON.parse(e.data); const s = String(d.contencion).replace('.', ',');
+  $('#archivos').classList.remove('actuando');
+  entrada('blk', 'Clínica', 'Se detiene el proceso que cifra', `Contención automática en ${s} s: el resto de los archivos se salva.`);
+  subtitulo('Contención automática', 'El proceso cifrador se detuvo; solo alcanzó a cifrar un archivo.');
+};
+MANEJ.bloqueo = (e) => { const d = JSON.parse(e.data);
+  ordenDeBloqueo(); subtitulo('El monitor ordena el bloqueo', `El firewall corta toda conexión desde ${d.ip} durante 5 minutos, sin intervención humana.`);
+  const li = entrada('blk', 'Clínica', `El firewall bloquea al atacante (${d.ip})`, 'Orden automática del monitor. Dura 5 minutos.');
+  if (actual?._li?.classList.contains('en-curso')) $('#linea').insertBefore(li, actual._li); };   // el bloqueo ocurre antes del reintento
+MANEJ.fin = async (e) => {
+  const d = JSON.parse(e.data); await refrescar();
+  if (d.veredicto) {   // ransomware: el servidor entrega el veredicto ya redactado
+    const mal = !!(d.error || (d.ransomware && !d.exito));
+    $('#archivos').classList.remove('actuando');
+    if (mal) notaDatos('El ejercicio no terminó bien: revisa el veredicto.', 'mal');
+    else notaDatos(`Lo cifrado se restauró desde el respaldo: los ${EXPED.length} expedientes vuelven a estar disponibles.`, 'bien');
+    const v = $('#veredicto'); v.textContent = d.veredicto; v.className = mal ? 'mal' : ''; v.scrollIntoView({ block: 'nearest' });
+    subtitulo(mal ? 'El ejercicio no terminó bien' : 'La clínica contuvo el ataque y recuperó los datos', d.veredicto); finAtaque(); return;
+  }
+  let t = '';
+  const n = Math.max(d.detecciones.length, mostradas.size);
+  if (d.error) t = `El ataque no pudo completarse: ${d.error}`;
+  else if (n) {
+    t = `El monitor lo detectó${d.segundos != null ? ` en ${d.segundos.toFixed(1).replace('.', ',')} s` : ''} con ${n} ${n === 1 ? 'alerta' : 'alertas'}.`;
+    if (d.bloqueada) t += ` La dirección ${d.ip} quedó bloqueada 5 minutos, sin intervención humana.`;
+    else if (d.ip && d.ip.startsWith('10.30.0.')) t += ` ${d.nota || (modoFw === 'antes' ? 'Aun así nadie lo detuvo: sin protección, el firewall no registra ni bloquea.' : 'La dirección no quedó bloqueada.')}`;
+    else t += ' El origen es un equipo de la propia clínica: el monitor no lo bloquea solo, lo deja para contención manual.';
+  } else t = modoFw === 'antes' ? 'Nadie se enteró: sin protección, el firewall no registra nada y el monitor no recibe avisos.' : 'El monitor no registró alertas para este ataque.';
+  const mal = !!(d.error || pasoMalo || marcador.pas > 0 || !n);
+  cierreDatos(mal);
+  const v = $('#veredicto'); v.textContent = t; v.className = mal ? 'mal' : ''; v.scrollIntoView({ block: 'nearest' });
+  subtitulo(mal ? 'El ataque tuvo éxito' : 'La clínica resistió el ataque', t); finAtaque();
+};
+let flujo = null, sinFin = 0;
+function conectar() { // si el canal se corta (reinicio del servidor, suspension del equipo) se vuelve a abrir
+  if (flujo) flujo.close();
+  flujo = new EventSource('/api/flujo');
+  for (const k in MANEJ) flujo.addEventListener(k, (e) => { Promise.resolve().then(() => { repitiendo = e.data.includes('"_r":1'); try { return MANEJ[k](e); } finally { repitiendo = false; } }).catch((err) => { console.error(err); if (k === 'fin') finAtaque(); }); });
+  flujo.onerror = () => { if (flujo.readyState === EventSource.CLOSED) setTimeout(conectar, 1500); };
+}
+
+// ---------------------------------------------------------------- alertas ----
+const NOMBRE = { 'VIG-01': 'El detector de intrusos reconoció una firma de ataque', 'VIG-02': 'El firewall cerró el paso a un puerto no publicado', 'VIG-03': 'Escaneo de puertos',
+  'VIG-04': 'Conexión con un servidor malicioso conocido', 'VIG-05': 'Un servidor intentó conectarse hacia fuera', 'VIG-06': 'Una computadora intentó salir a Internet sin permiso',
+  'VIG-07': 'Dirección de origen falsificada', 'VIG-08': 'Fuerza bruta de contraseñas', 'VIG-09': 'Ataque dirigido a una cuenta', 'VIG-10': 'Cuenta bloqueada por intentos fallidos',
+  'VIG-11': 'Ataque confirmado por varias fuentes', 'VIG-12': 'Alguien abrió un expediente trampa', 'VIG-13': 'Acceso sin permiso en la aplicación', 'VIG-14': 'Credenciales de sesión alteradas',
+  'VIG-15': 'Datos maliciosos rechazados', 'VIG-16': 'Cambio de seguridad en una cuenta', 'VIG-17': 'Demasiadas peticiones seguidas', 'VIG-18': 'Búsqueda de archivos ocultos',
+  'VIG-19': 'Contraseñas probadas en el portal trampa', 'VIG-20': 'Conexión al recurso compartido trampa', 'VIG-21': 'Visita al portal trampa', 'VIG-22': 'Prueba de instrumentación' };
+const SEV = { CRITICA: 'Crítica', ALTA: 'Alta', MEDIA: 'Media', BAJA: 'Baja' };
+const nombreDe = (a) => NOMBRE[a.regla.split(' ')[0]] || a.regla;
+let filtro = 'TODAS', ultimas = [];
+const hora = (iso) => new Date(iso).toLocaleTimeString('es-MX', { hour12: false });
+function pintarAlertas() {
+  $('#p-todas').textContent = `Todas las alertas (${ultimas.length})`;
+  const cuenta = { TODAS: ultimas.length }; for (const s in SEV) cuenta[s] = ultimas.filter((a) => a.severidad === s).length;
+  $('#filtros').innerHTML = ['TODAS', ...Object.keys(SEV)].map((s) => `<button data-f="${s}" aria-pressed="${filtro === s}">${s === 'TODAS' ? 'Todas' : SEV[s] + 's'} ${cuenta[s]}</button>`).join('');
+  for (const b of document.querySelectorAll('#filtros button')) b.onclick = () => { filtro = b.dataset.f; pintarAlertas(); };
+  const lista = ultimas.filter((a) => filtro === 'TODAS' || a.severidad === filtro).slice().reverse();
+  if (!lista.length) { $('#alertas').innerHTML = `<p class="vacio">${ultimas.length ? 'No hay alertas de esta gravedad.' : 'Aún no hay alertas. Lanza un ataque para ver cómo responde la clínica.'}</p>`; return; }
+  $('#alertas').innerHTML = lista.map((a) => `<article class="alerta ${a.severidad}"><span class="sev">${SEV[a.severidad] || a.severidad}</span><b>${esc(nombreDe(a))}</b>
+      <p class="det">${esc(a.titulo)}</p>
+      <dl><div><dt>Hora</dt><dd>${hora(a.ultimo || a.ts)}</dd></div>${a.ip ? `<div><dt>Origen</dt><dd>${esc(a.ip)}</dd></div>` : ''}${a.usuario ? `<div><dt>Cuenta</dt><dd>${esc(a.usuario)}</dd></div>` : ''}
+      ${a.repeticiones > 1 ? `<div><dt>Veces</dt><dd>${a.repeticiones}</dd></div>` : ''}${a.mitre ? `<div><dt>Técnica ATT&amp;CK</dt><dd>${esc(a.mitre)}</dd></div>` : ''}</dl>
+      ${a.respuesta && /solicitado/.test(a.respuesta) ? `<p class="resp">Respuesta automática: ${esc(a.respuesta)}</p>` : ''}</article>`).join('');
+}
+function alertasDelAtaque(lista) { // intercala en la linea de tiempo las detecciones que llegan durante el ataque
+  if (!escucha || actual?.actor === 'ransomware') return;   // el ransomware no genera alertas de Vigía
+  let k = 0;
+  for (const a of lista) {
+    if (mostradas.has(a.id) || Date.parse(a.ultimo) < t0 - 1500) continue;
+    mostradas.add(a.id);
+    const li = entrada('def', 'Clínica', nombreDe(a), a.titulo);
+    li.querySelector('.extra').innerHTML = `<span class="sev ${a.severidad}">${SEV[a.severidad] || a.severidad}</span>`;
+    setTimeout(() => avisoAlMonitor(a.fuente), 220 * k++);
+  }
+}
+async function refrescar() {
+  let d; try { d = await (await fetch('/api/estado')).json(); } catch { aviso('Se perdió la conexión con el panel. Vuelve a ejecutar <code>node panel-demo/servidor.js</code>.'); return; }
+  if (!d.firewall || !d.resumen) aviso(d.firewall ? 'El monitor Vigía se está reiniciando…' : 'No hay conexión con el laboratorio. Levántalo con <code>bash scripts/08-seguridad-red.sh arrancar</code>.', d.firewall ? 'info' : '');
+  else if (d.firewall.modo === 'antes') aviso('El firewall está sin protección: así estaba la red de la clínica antes del proyecto. Lanza un ataque y compara.');
+  else aviso('');
+  if (d.firewall) {
+    modoFw = d.firewall.modo;
+    $('#fw-despues').setAttribute('aria-pressed', modoFw === 'despues'); $('#fw-antes').setAttribute('aria-pressed', modoFw === 'antes');
+    $('#n-fw').classList.toggle('abierto', modoFw === 'antes'); sub('fw', modoFw === 'antes' ? 'sin protección' : 'y detector de intrusos');
+    const b = d.firewall.baneados;
+    $('#bloqueos-txt').textContent = b.length ? `Bloqueadas ahora: ${b.map((x) => `${x.ip} (${mmss(x.restante)})`).join(', ')}.` : 'Sin direcciones bloqueadas.';
+    const mio = b.find((x) => x.ip === ipAtacante);
+    if (ipAtacante) { sub('atacante', mio ? `bloqueado ${mmss(mio.restante)}, ${ipAtacante}` : `en Internet, ${ipAtacante}`);
+      if (!mio && !ocupado && !d.ocupado) { $('#n-atacante').classList.remove('baneado'); CABLES['atacante-fw'].classList.remove('cortado'); } }
+  }
+  if (d.resumen) {
+    const cambio = d.alertas.length !== ultimas.length || d.alertas.some((a, i) => a.id !== ultimas[i]?.id || a.repeticiones !== ultimas[i]?.repeticiones);
+    ultimas = d.alertas; if (cambio) pintarAlertas(); alertasDelAtaque(d.alertas);
+  }
+  const activo = document.querySelector('.ataque.activo');
+  if (!ocupado && d.ocupado && !activo) bloquearBotones(true); else if (ocupado && !d.ocupado && !activo) bloquearBotones(false);
+  ocupado = d.ocupado;
+  if (activo && !d.ocupado && !actual?.simulado) { // el servidor ya termino pero la pagina no recibio el aviso
+    if (++sinFin >= 4) { sinFin = 0; finAtaque(); conectar();
+      for (const li of document.querySelectorAll('#linea li.en-curso')) li.classList.remove('en-curso');
+      if (!$('#veredicto').textContent) { $('#veredicto').className = 'mal'; $('#veredicto').textContent = 'El ataque terminó, pero se perdió la señal en vivo. Las alertas sí están al día; puedes lanzarlo otra vez.'; } }
+  } else sinFin = 0;
+}
+
+async function accion(id, espera) {
+  bloquearBotones(true); if (espera) aviso(espera, 'info');
+  try { await post(`/api/acciones/${id}`); } catch (e) { aviso(esc(e.message)); }
+  bloquearBotones(false); refrescar();
+}
+$('#fw-antes').onclick = () => accion('firewall-antes');
+$('#fw-despues').onclick = () => accion('firewall-despues');
+$('#b-quitar').onclick = () => accion('quitar-bloqueos');
+$('#b-cero').onclick = () => { limpiarEscena(); mostrarArchivos(false); actual = null; escucha = false; $('#linea-vacia').hidden = false; ipAtacante = null; sub('atacante', 'en Internet');
+  $('#n-atacante').classList.remove('baneado'); CABLES['atacante-fw'].classList.remove('cortado');
+  subtitulo('Elige un ataque de la fila de arriba', 'Verás su recorrido en el mapa y, a la derecha, cómo responde la clínica en cada momento.');
+  accion('empezar-de-cero', 'Reiniciando el monitor y limpiando alertas y bloqueos…'); };
+
+// ------------------------------------------------------------ versión estática ----
+// Fuera de este equipo (GitHub Pages, o ?estatico para probarla aquí) no hay servidor ni laboratorio:
+// solo quedan las simulaciones de guion fijo y el conmutador cambia de versión sin tocar nada real.
+const ESTATICO = !['127.0.0.1', 'localhost'].includes(location.hostname) || location.search.includes('estatico');
+function modoEstatico() {
+  ATAQUES = SIMULADOS; pintarTira(); pintarAlertas();
+  $('.marca p').textContent = 'Versión de muestra: simulaciones con guion fijo, sin laboratorio detrás. No envía nada. Los datos de pacientes son ficticios.';
+  $('#b-quitar').hidden = true; $('.pie a').hidden = true; $('#datos h2 a').hidden = true;
+  const poner = (m) => { modoFw = m;
+    $('#fw-despues').setAttribute('aria-pressed', m === 'despues'); $('#fw-antes').setAttribute('aria-pressed', m === 'antes');
+    $('#n-fw').classList.toggle('abierto', m === 'antes'); sub('fw', m === 'antes' ? 'sin protección' : 'y detector de intrusos');
+    aviso(m === 'antes' ? 'Sin protección: así estaba la clínica antes del proyecto. Lanza una simulación y compara.' : ''); };
+  $('#fw-antes').onclick = () => poner('antes'); $('#fw-despues').onclick = () => poner('despues');
+  $('#b-cero').onclick = () => { limpiarEscena(); actual = null; $('#linea-vacia').hidden = false; sub('atacante', 'en Internet'); poner('despues');
+    subtitulo('Elige una simulación de la fila de arriba', 'Verás su recorrido en el mapa y, a la derecha, cómo responde la clínica en cada momento.'); };
+  subtitulo('Elige una simulación de la fila de arriba', 'Verás su recorrido en el mapa y, a la derecha, cómo responde la clínica en cada momento.');
+  $('#linea-vacia').textContent = 'Aún no has lanzado ninguna simulación. Aquí aparecerá, en orden, lo que hace el atacante y lo que detecta la clínica.';
+}
+
+(async () => { if (ESTATICO) return modoEstatico(); ATAQUES = [...await (await fetch('/api/ataques')).json(), ...SIMULADOS]; pintarTira(); pintarAlertas(); conectar(); await refrescar(); setInterval(refrescar, 1000); })();
+</script>
+</body>
+</html>
