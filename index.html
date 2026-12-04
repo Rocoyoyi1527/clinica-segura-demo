@@ -464,6 +464,7 @@ function prepararEscena(id) {
 }
 async function lanzar(id) {
   const sim = SIMULADOS.find((x) => x.id === id); if (sim) return lanzarSimulado(sim);
+  if (id === 'ransomware' && modoFw === 'antes') return ransomwareSinProteccion();
   if (ESTATICO) return reproducir(id);
   prepararEscena(id);
   try { await post(`/api/ataques/${id}`); } catch (e) { aviso(esc(e.message)); finAtaque(); }
@@ -496,16 +497,32 @@ const ANOTA = {
 function anotar(li, id, i) { const c = ANOTA[id]?.[i]; verCodigo(c); if (c) li.insertAdjacentHTML('beforeend', `<pre class="cod">${c}</pre>`); }
 // Tras el ataque real de inyección: qué habría pasado con esa entrada en una API vulnerable y en la segura
 function explicarSQL() {
-  const pegada = sqlPegada(`admin${INY(CARGA)}`, 'x'), param = sqlParam(`admin${INY(CARGA)}`, 'x');
-  const e = (clase, titulo, nota, cod, sello) => { const li = entrada(clase, 'Explicación (simulada)', titulo, nota);
-    li.insertAdjacentHTML('beforeend', `<pre class="cod">${cod}</pre>`); li.querySelector('.extra').innerHTML = sello; };
-  e('atk', 'En una API que pega el texto en la consulta: acceso concedido como admin',
-    'En rojo, lo inyectado. La comilla cierra el dato y el "or" hace que la condición se cumpla para admin sin revisar la contraseña. Así fallaba la API vulnerable de antes del proyecto.',
-    pegada, '<span class="sello s-entregado">El ataque pasaría</span>');
-  e('blk', 'En la API segura, con consulta parametrizada: acceso denegado',
-    `La entrada viaja aparte, como texto. La base de datos busca un usuario llamado literalmente admin${CARGA}: no existe, 0 filas.`,
-    param, '<span class="sello s-bloqueado">Acceso denegado</span>');
-  verCodigo(`${C('API vulnerable, consulta concatenada → acceso concedido como admin')}\n${pegada}\n${C('API segura, consulta parametrizada → acceso denegado')}\n${param}`);
+  const pegada = sqlPegada(`admin${INY(CARGA)}`, 'x'), param = sqlParam(`admin${INY(CARGA)}`, 'x'), prot = modoFw === 'despues';
+  const li = entrada(prot ? 'blk' : 'atk', 'Explicación (simulada)', prot ? 'En la API segura, con consulta parametrizada: acceso denegado' : 'En la API vulnerable, que pega el texto en la consulta: acceso concedido como admin',
+    prot ? `La entrada viaja aparte, como texto. La base de datos busca un usuario llamado literalmente admin${CARGA}: no existe, 0 filas.`
+      : 'En rojo, lo inyectado. La comilla cierra el dato y el "or" hace que la condición se cumpla para admin sin revisar la contraseña. Así fallaba la API de antes del proyecto.');
+  li.insertAdjacentHTML('beforeend', `<pre class="cod">${prot ? param : pegada}</pre>`);
+  li.querySelector('.extra').innerHTML = prot ? '<span class="sello s-bloqueado">Acceso denegado</span>' : '<span class="sello s-entregado">Acceso concedido como admin</span>';
+  verCodigo(prot ? `${C('API segura, consulta parametrizada → acceso denegado')}\n${param}` : `${C('API vulnerable, consulta concatenada → acceso concedido como admin')}\n${pegada}`);
+}
+// Ransomware SIN protección: guion fijo (no ejecuta nada). Antes del proyecto no había monitor de
+// integridad ni respaldo verificado, así que el cifrado no se detecta, no se detiene y no se recupera.
+async function ransomwareSinProteccion() {
+  prepararEscena('ransomware'); const a = actual; escucha = false;
+  try {
+    const li = entrada('atk en-curso', 'Ransomware', 'El ransomware empieza a cifrar los archivos'); $('#archivos').classList.add('actuando');
+    subtitulo('El ransomware empieza a cifrar los archivos', 'En curso…'); await pausa(900);
+    for (let i = 0; i < FPOS.length; i++) { if (actual !== a) return; ponerArchivo(i, 'cifrado'); if (i < EXPED.length) ponerExp(i, 'cifrado');
+      notaDatos('El ransomware está cifrando los archivos: lo cifrado deja de poder leerse (se pierde la disponibilidad).', 'mal'); await pausa(650); }
+    const cerrar = (l, estado, nota) => { l.classList.remove('en-curso'); l.querySelector('.extra').innerHTML = `<span class="sello s-${estado}">${esc(SELLO[estado])}</span>`; l.querySelector('.nota').textContent = nota; subtitulo(SELLO[estado], nota); };
+    cerrar(li, 'entregado', `Cifró los ${FPOS.length} archivos. Sin monitor de integridad nadie detecta el cambio ni detiene el proceso.`); $('#archivos').classList.remove('actuando');
+    await pausa(2600); if (actual !== a) return;
+    const l2 = entrada('def en-curso', 'Clínica', 'Intenta recuperar los archivos'); subtitulo('Intenta recuperar los archivos', 'En curso…'); await pausa(2200); if (actual !== a) return;
+    cerrar(l2, 'mal', 'No hay un respaldo verificado desde el cual restaurar.');
+    const t = `Sin el monitor de integridad ni el respaldo del proyecto, el ransomware cifró ${FPOS.length} de ${FPOS.length} archivos y no hay cómo recuperarlos: la clínica pierde la disponibilidad de sus expedientes.`;
+    const v = $('#veredicto'); v.textContent = `Simulación. ${t}`; v.className = 'mal'; v.scrollIntoView({ block: 'nearest' });
+    notaDatos('Los expedientes quedaron cifrados y sin respaldo: se pierde la disponibilidad.', 'mal'); subtitulo('El ataque tuvo éxito', t);
+  } finally { if (actual === a) finAtaque(); }
 }
 const SIMULADOS = [
   {
@@ -612,6 +629,10 @@ MANEJ.contencion = (e) => {
   subtitulo('Contención automática', 'El proceso cifrador se detuvo; solo alcanzó a cifrar un archivo.');
 };
 MANEJ.bloqueo = (e) => { const d = JSON.parse(e.data);
+  if (modoFw === 'antes') {   // el monitor anota la dirección, pero las reglas sin protección no la cortan
+    subtitulo('El monitor pide el bloqueo, pero nadie lo aplica', `Sin protección, el firewall no corta las conexiones desde ${d.ip}.`);
+    const li = entrada('def', 'Clínica', `El monitor pide bloquear al atacante (${d.ip})`, 'Sin protección, el firewall no aplica el bloqueo: el atacante sigue entrando.');
+    if (actual?._li?.classList.contains('en-curso')) $('#linea').insertBefore(li, actual._li); return; }
   ordenDeBloqueo(); subtitulo('El monitor ordena el bloqueo', `El firewall corta toda conexión desde ${d.ip} durante 5 minutos, sin intervención humana.`);
   const li = entrada('blk', 'Clínica', `El firewall bloquea al atacante (${d.ip})`, 'Orden automática del monitor. Dura 5 minutos.');
   if (actual?._li?.classList.contains('en-curso')) $('#linea').insertBefore(li, actual._li); };   // el bloqueo ocurre antes del reintento
@@ -630,11 +651,15 @@ MANEJ.fin = async (e) => {
   if (d.error) t = `El ataque no pudo completarse: ${d.error}`;
   else if (n) {
     t = `El monitor lo detectó${d.segundos != null ? ` en ${d.segundos.toFixed(1).replace('.', ',')} s` : ''} con ${n} ${n === 1 ? 'alerta' : 'alertas'}.`;
-    if (d.bloqueada) t += ` La dirección ${d.ip} quedó bloqueada 5 minutos, sin intervención humana.`;
+    if (d.bloqueada && modoFw === 'antes') t += ` El monitor pidió bloquear ${d.ip}, pero sin protección el firewall no aplica el bloqueo y el atacante volvió a entrar.`;
+    else if (d.bloqueada) t += ` La dirección ${d.ip} quedó bloqueada 5 minutos, sin intervención humana.`;
     else if (d.ip && d.ip.startsWith('10.30.0.')) t += ` ${d.nota || (modoFw === 'antes' ? 'Aun así nadie lo detuvo: sin protección, el firewall no registra ni bloquea.' : 'La dirección no quedó bloqueada.')}`;
     else t += ' El origen es un equipo de la propia clínica: el monitor no lo bloquea solo, lo deja para contención manual.';
   } else t = modoFw === 'antes' ? 'Nadie se enteró: sin protección, el firewall no registra nada y el monitor no recibe avisos.' : 'El monitor no registró alertas para este ataque.';
-  const mal = !!(d.error || pasoMalo || marcador.pas > 0 || !n);
+  const sqlAntes = actual?.id === 'inyeccion' && modoFw === 'antes' && !d.error;
+  if (sqlAntes) { t += ' Simulado: con la API vulnerable de antes del proyecto, esa misma entrada habría dado acceso como admin.'; danarDatos(); }
+  if (actual?.id === 'interno' && modoFw === 'antes' && !d.error) t += ' Este control vive en la aplicación, no en el firewall: por eso responde igual sin protección de red.';
+  const mal = !!(d.error || pasoMalo || marcador.pas > 0 || !n || sqlAntes);
   cierreDatos(mal);
   const v = $('#veredicto'); v.textContent = t; v.className = mal ? 'mal' : ''; v.scrollIntoView({ block: 'nearest' });
   subtitulo(mal ? 'El ataque tuvo éxito' : 'La clínica resistió el ataque', t); finAtaque();
@@ -744,7 +769,7 @@ async function reproducir(id) {
     if (c.alerta) { ultimas.push({ ...c.alerta, id: `g${++nGrab}`, ts: ahora, ultimo: ahora }); pintarAlertas(); alertasDelAtaque(ultimas); continue; }
     const datos = c.tipo === 'inicio' ? { ...c.datos, t0: Date.now() - 1 } : c.datos;
     try { await MANEJ[c.tipo]?.({ data: JSON.stringify(datos) }); } catch (e) { console.error(e); }
-    if (c.tipo === 'bloqueo') $('#bloqueos-txt').textContent = `Bloqueada: ${c.datos.ip}, durante 5 minutos.`;
+    if (c.tipo === 'bloqueo' && modoFw !== 'antes') $('#bloqueos-txt').textContent = `Bloqueada: ${c.datos.ip}, durante 5 minutos.`;
   }
   if (actual === a && document.querySelector('.ataque.activo')) finAtaque();
 }
